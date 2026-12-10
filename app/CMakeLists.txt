@@ -20,12 +20,15 @@ titania_add_app(app
     DISPLAY_NAME "Tube City"
     ICON resources/app.ico
     SOURCES main.cpp main_window.cpp main_window.hpp route_preview.cpp route_preview.hpp
+        course_theme.cpp course_theme.hpp
+        ride_audio.cpp ride_audio.hpp
+        ride_minimap.cpp ride_minimap.hpp
         ride_page.cpp ride_page.hpp ride_scene.cpp ride_scene.hpp ride_viewport.cpp ride_viewport.hpp
         ${shaderHeaders}
 )
 target_include_directories(app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(app PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(app PRIVATE viewmodels titania::settings d3d11 dxgi)
+target_link_libraries(app PRIVATE viewmodels titania::settings d3d11 dxgi ole32)
 
 set(skyDir "${CMAKE_CURRENT_SOURCE_DIR}/resources/sky")
 qt_add_resources(app "district_skies" PREFIX "/sky" BASE "${skyDir}" BIG_RESOURCES

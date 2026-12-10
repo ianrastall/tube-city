@@ -22,6 +22,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
@@ -32,6 +33,7 @@
 namespace {
 
 const QString geometryKey = QStringLiteral("window/geometry");
+const QString soundKey = QStringLiteral("ride/sound");
 
 }
 
@@ -78,6 +80,13 @@ void tubecity::ui::MainWindow::buildMenus()
     fullScreen->setCheckable(true);
     fullScreen->setShortcut(QKeySequence(Qt::Key_F11));
     connect(fullScreen, &QAction::toggled, this, &MainWindow::setFullScreen);
+    rideSound_ = view->addAction(tr("Ride sound"));
+    rideSound_->setCheckable(true);
+    rideSound_->setChecked(true);
+    connect(rideSound_, &QAction::toggled, this, [this](bool enabled) {
+        ridePage_->setSoundEnabled(enabled);
+        titania::writeSettings({{soundKey, enabled}});
+    });
 
     QMenu* route = menuBar()->addMenu(tr("&Route"));
     startRide_ = route->addAction(tr("&Start ride"), this, &MainWindow::startRide);
@@ -134,11 +143,16 @@ void tubecity::ui::MainWindow::buildPreview()
             .arg(times.fastestMs ? QLocale().toString(times.highestScore) : missing,
                 times.fastestMs ? formatRideTime(times.fastestMs, true) : missing));
         const auto& previous = ride_.previousRecords();
-        previousRecords->setVisible(previous.fastestMs != 0);
-        if (previous.fastestMs) {
-            previousRecords->setText(tr("Previous pill layout · Highest score %1 · Fastest time %2")
-                .arg(QLocale().toString(previous.highestScore), formatRideTime(previous.fastestMs, true)));
+        const QString labels[]{tr("Earlier 32.96 km layout"), tr("Re-spaced 32.96 km layout")};
+        QStringList results;
+        for (std::size_t index = 0; index < previous.size(); ++index) {
+            if (previous[index].fastestMs) {
+                results.append(tr("%1 · Highest score %2 · Fastest time %3").arg(labels[index],
+                    QLocale().toString(previous[index].highestScore), formatRideTime(previous[index].fastestMs, true)));
+            }
         }
+        previousRecords->setText(results.join(QLatin1Char('\n')));
+        previousRecords->setVisible(!results.isEmpty());
     };
     showRecords();
     connect(&ride_, &RideViewModel::recordsChanged, this, showRecords);
@@ -302,15 +316,20 @@ void tubecity::ui::MainWindow::startRide()
 void tubecity::ui::MainWindow::startRenderCheck(const QString& reportPath, int district)
 {
     renderCheck_ = true;
+    const bool audio = qEnvironmentVariableIntValue("TUBECITY_CHECK_AUDIO") != 0;
+    const QSignalBlocker mute(rideSound_);
+    rideSound_->setChecked(audio);
+    ridePage_->setSoundEnabled(audio);
     startRide();
     if (district > 0 || reportPath.isEmpty()) {
-        const double target = district == 0 ? 55.0 : (viewModel_.lengthMeters() / 4.0) * district + 177;
+        const double target = district == 4 ? viewModel_.terminalMeters() + 9
+            : (district == 0 ? 68.0 : (viewModel_.lengthMeters() / 4.0) * district + 177);
         while (ride_.state() == RideViewModel::State::Running && ride_.frame().distance < target) {
             ride_.advance(120);
         }
     }
     if (reportPath.isEmpty()) {
-        setWindowTitle(tr("Tube City - %1").arg(districtName(district)));
+        setWindowTitle(tr("Tube City - %1").arg(district == 4 ? tr("Terminal") : districtName(district)));
         ride_.pause();
     } else {
         ridePage_->startRenderCheck(reportPath);
@@ -389,13 +408,19 @@ void tubecity::ui::MainWindow::restoreLayout()
 
     auto* watcher = new QFutureWatcher<QVariantMap>(this);
     connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher] {
-        const auto geometry = watcher->result().value(geometryKey).toByteArray();
+        const auto saved = watcher->result();
+        const auto geometry = saved.value(geometryKey).toByteArray();
         if (!closing_ && !isFullScreen() && !geometry.isEmpty()) {
             restoreGeometry(geometry);
         }
+        if (!renderCheck_) {
+            const QSignalBlocker restoring(rideSound_);
+            rideSound_->setChecked(saved.value(soundKey, true).toBool());
+            ridePage_->setSoundEnabled(rideSound_->isChecked());
+        }
         watcher->deleteLater();
     });
-    watcher->setFuture(titania::readSettings({{geometryKey, QByteArray{}}}));
+    watcher->setFuture(titania::readSettings({{geometryKey, QByteArray{}}, {soundKey, true}}));
 }
 
 void tubecity::ui::MainWindow::setFullScreen(bool enabled)

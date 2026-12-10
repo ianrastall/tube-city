@@ -3,7 +3,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe, catch_unwind};
 mod ride;
 
 const LANE_COUNT: i32 = 8;
-const SECTOR_LENGTH: u32 = 8240;
+const SECTOR_LENGTH: u32 = stretch(8240);
 const SECTORS: usize = 4;
 const SECTOR_ENTRANCES: [[u32; 6]; SECTORS] = [
     [420, 1740, 3060, 4350, 5670, 6930],
@@ -20,14 +20,14 @@ const SECTOR_EXITS: [[u32; 6]; SECTORS] = [
 const JUNCTIONS_PER_SECTOR: usize = SECTOR_ENTRANCES[0].len();
 const JUNCTIONS: usize = SECTORS * JUNCTIONS_PER_SECTOR;
 const STARTER_PILLS: [(u32, i32, u32); 5] = [
-    (96, 0, 0),
-    (156, 1, 3),
-    (216, 2, 1),
-    (276, 3, 0),
-    (336, 6, 2),
+    (stretch(96), 0, 0),
+    (stretch(156), 1, 3),
+    (stretch(216), 2, 1),
+    (stretch(276), 3, 0),
+    (stretch(336), 6, 2),
 ];
 const BRANCH_PILLS: [u32; 5] = [0, 1, 0, 2, 3];
-const JUNCTION_CLEARANCE: u32 = 150;
+const JUNCTION_CLEARANCE: u32 = stretch(150);
 const OK: i32 = 0;
 const INVALID_ARGUMENT: i32 = 1;
 const INTERNAL_ERROR: i32 = 2;
@@ -41,8 +41,13 @@ pub struct Route {
     pub stop_m: u32,
     pub lane_count: i32,
     pub pill_count: u32,
+    pub lane_branches: [i32; LANE_COUNT as usize],
     pub junctions_m: [u32; JUNCTIONS],
     pub merges_m: [u32; JUNCTIONS],
+}
+
+const fn stretch(distance: u32) -> u32 {
+    distance * 3 / 2
 }
 
 const fn sector_distances(local: [[u32; 6]; SECTORS]) -> [u32; JUNCTIONS] {
@@ -51,7 +56,7 @@ const fn sector_distances(local: [[u32; 6]; SECTORS]) -> [u32; JUNCTIONS] {
     while index < distances.len() {
         let sector = index / JUNCTIONS_PER_SECTOR;
         distances[index] =
-            sector as u32 * SECTOR_LENGTH + local[sector][index % JUNCTIONS_PER_SECTOR];
+            sector as u32 * SECTOR_LENGTH + stretch(local[sector][index % JUNCTIONS_PER_SECTOR]);
         index += 1;
     }
     distances
@@ -59,11 +64,12 @@ const fn sector_distances(local: [[u32; 6]; SECTORS]) -> [u32; JUNCTIONS] {
 
 const ROUTE: Route = Route {
     length_m: SECTOR_LENGTH * SECTORS as u32,
-    start_m: 24,
-    terminal_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + 8110,
-    stop_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + 8190,
+    start_m: stretch(24),
+    terminal_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + stretch(8110),
+    stop_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + stretch(8190),
     lane_count: LANE_COUNT,
     pill_count: (JUNCTIONS * BRANCH_PILLS.len() + STARTER_PILLS.len()) as u32,
+    lane_branches: [0, 1, 1, 1, 0, -1, -1, -1],
     junctions_m: sector_distances(SECTOR_ENTRANCES),
     merges_m: sector_distances(SECTOR_EXITS),
 };
@@ -209,11 +215,11 @@ mod tests {
             ..ROUTE
         };
         assert_eq!(unsafe { tubecity_core_get_route(&mut output) }, OK);
-        assert_eq!(output.length_m, 32960);
-        assert_eq!(&output.junctions_m[..6], &SECTOR_ENTRANCES[0]);
-        assert_eq!(&output.merges_m[..6], &SECTOR_EXITS[0]);
-        assert_eq!(output.junctions_m[23], 31700);
-        assert_eq!(output.stop_m, 32910);
+        assert_eq!(output.length_m, 49440);
+        assert_eq!(&output.junctions_m[..6], &SECTOR_ENTRANCES[0].map(stretch));
+        assert_eq!(&output.merges_m[..6], &SECTOR_EXITS[0].map(stretch));
+        assert_eq!(output.junctions_m[23], 47550);
+        assert_eq!(output.stop_m, 49365);
         for (index, (&split, &merge)) in output.junctions_m.iter().zip(&output.merges_m).enumerate()
         {
             assert!(split < merge);
@@ -241,10 +247,10 @@ mod tests {
         for index in 0..ROUTE.pill_count {
             let mut pill = pill_at(index).unwrap();
             assert_eq!(unsafe { tubecity_core_get_pill(index, &mut pill) }, OK);
-            assert!(pill.distance_m - previous_distance >= 60);
+            assert!(pill.distance_m - previous_distance >= 90);
             previous_distance = pill.distance_m;
             let last_lane_pill = &mut lane_last_distance[pill.lane as usize];
-            assert!(*last_lane_pill == 0 || pill.distance_m - *last_lane_pill >= 150);
+            assert!(*last_lane_pill == 0 || pill.distance_m - *last_lane_pill >= 225);
             *last_lane_pill = pill.distance_m;
             if index >= STARTER_PILLS.len() as u32
                 && (index as usize - STARTER_PILLS.len()).is_multiple_of(BRANCH_PILLS.len())
@@ -256,7 +262,7 @@ mod tests {
             if (index as usize) < STARTER_PILLS.len() {
                 assert_eq!(pill.branch, 0);
                 assert!(
-                    (ROUTE.start_m + 72..=ROUTE.junctions_m[0] - 72).contains(&pill.distance_m)
+                    (ROUTE.start_m + 108..=ROUTE.junctions_m[0] - 108).contains(&pill.distance_m)
                 );
             } else {
                 let junction = (index as usize - STARTER_PILLS.len()) / BRANCH_PILLS.len();

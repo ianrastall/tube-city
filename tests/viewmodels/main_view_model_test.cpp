@@ -17,7 +17,7 @@ TEST_CASE("main view model exposes the draft profile and wraps preview lanes")
     tubecity::MainViewModel viewModel;
     CHECK(viewModel.version().toStdString() == tubecity::version());
     CHECK(viewModel.status().isEmpty());
-    CHECK(viewModel.lengthMeters() == 32960);
+    CHECK(viewModel.lengthMeters() == 49440);
     CHECK(viewModel.laneCount() == 8);
     CHECK(viewModel.junctions().size() == 24);
     CHECK(viewModel.pills().size() == 125);
@@ -58,7 +58,7 @@ TEST_CASE("a completed ride produces independent score and time records")
         ride.advance(120);
     }
     REQUIRE(ride.state() == Model::State::Finished);
-    CHECK(ride.frame().distance == 32910);
+    CHECK(ride.frame().distance == 49365);
     CHECK(ride.frame().collected == 1);
     CHECK(ride.records().highestScore > 0);
     CHECK(ride.records().fastestMs > 0);
@@ -121,9 +121,9 @@ TEST_CASE("a finished ride saves both records and restores them in a new model")
     CHECK(restored.records().highestScore == original.records().highestScore);
     CHECK(restored.records().fastestMs == original.records().fastestMs);
     CHECK(restored.records().fastestMs > 0);
-    CHECK(restored.records().highestScore < restored.previousRecords().highestScore);
-    CHECK(restored.records().fastestMs > restored.previousRecords().fastestMs);
-    CHECK(restored.previousRecords().fastestMs == 1);
+    CHECK(restored.records().highestScore < restored.previousRecords()[0].highestScore);
+    CHECK(restored.records().fastestMs > restored.previousRecords()[0].fastestMs);
+    CHECK(restored.previousRecords()[0].fastestMs == 1);
 }
 
 int main(int argc, char* argv[])

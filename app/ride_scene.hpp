@@ -1,5 +1,7 @@
 #pragma once
 
+#include "course_theme.hpp"
+
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -16,9 +18,9 @@ Vector3 operator*(Vector3 a, float scale);
 Vector3 cross(Vector3 a, Vector3 b);
 Vector3 unit(Vector3 v);
 
-using Tint = std::array<float, 4>;
-
-enum class Surface { Metal, Facade, Light, Glass, Water, Ground, CurtainWall, Brick, PillCue };
+enum class Surface {
+    Metal, Facade, Light, Glass, Water, Ground, CurtainWall, Brick, PillCue, PassageRing, Terminal
+};
 
 struct Vertex {
     Vector3 position;
@@ -44,7 +46,11 @@ struct ScenePill {
 struct SceneRoute {
     std::vector<SceneJunction> junctions;
     std::vector<ScenePill> pills;
+    std::array<int, 8> laneBranches{};
     float length = 0;
+    float terminal = 0;
+
+    [[nodiscard]] float sectorLength() const { return length / 4; }
 };
 
 struct TubePose {
@@ -61,11 +67,11 @@ struct SceneChunk {
 inline constexpr int chunkLength = 144;
 inline constexpr float tubeRadius = 3.5f;
 inline constexpr float laneAngle = 0.7853981634f;
-inline constexpr float sectorLength = 8240;
+inline constexpr float passageRingSpacing = 36;
 
 [[nodiscard]] TubePose tubePose(const SceneRoute& route, float distance, int branch);
 [[nodiscard]] SceneChunk buildSceneChunk(const SceneRoute& route, int chunk);
-[[nodiscard]] Mesh buildCraft(const TubePose& pose, float roll);
+[[nodiscard]] const Tint& pillTint(unsigned kind);
 void appendPillMesh(Mesh& mesh, const SceneRoute& route, const ScenePill& pill);
 
 }

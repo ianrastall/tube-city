@@ -33,7 +33,7 @@ using namespace DirectX;
 struct Constants {
     XMFLOAT4X4 viewProjection;
     XMFLOAT4 eyeTime, skyRight, skyUp, skyForward;
-    XMFLOAT4 sunFog, ambientWindows, keyLight, haze, skyLayers;
+    XMFLOAT4 sunFog, ambientWindows, keyLight, haze, skyLayers, laneReflection;
 };
 
 struct Atmosphere {
@@ -59,7 +59,7 @@ struct SkyBlend {
     float weight;
 };
 
-SkyBlend skyBlendAt(float distance)
+SkyBlend skyBlendAt(float distance, float sectorLength)
 {
     constexpr float transitionHalfWidth = 168;
     const int upcoming = std::clamp(static_cast<int>((distance + transitionHalfWidth) / sectorLength), 0, 3);
@@ -132,6 +132,7 @@ struct RideViewport::Graphics {
     ComPtr<ID3D11ShaderResourceView> skyTexture;
     ComPtr<ID3D11SamplerState> skySampler;
     Batch moving;
+    Mesh livePills;
     UINT movingCapacity = 0;
     QSize size;
     QString adapterName;
@@ -152,7 +153,7 @@ RideViewport::Graphics::Graphics(RideViewport& window)
         if (!uploadSkies(skiesReady.future().takeResult())) {
             qWarning("Tube City could not load its district sky textures.");
         }
-        window.requestUpdate();
+        window.scheduleFrame();
     });
     QObject::connect(&ready, &QFutureWatcher<SceneChunk>::finished, &window, [this, &window] {
         const auto mesh = ready.future().takeResult();
@@ -163,7 +164,7 @@ RideViewport::Graphics::Graphics(RideViewport& window)
             uploadFailed = true;
         }
         pending = -1;
-        window.requestUpdate();
+        window.scheduleFrame();
     });
 }
 
@@ -373,6 +374,9 @@ bool RideViewport::Graphics::uploadImmutable(const Mesh& mesh, Batch& batch)
 bool RideViewport::Graphics::uploadMoving(const Mesh& mesh)
 {
     moving.count = static_cast<UINT>(mesh.size());
+    if (moving.count == 0) {
+        return true;
+    }
     if (moving.count > movingCapacity) {
         D3D11_BUFFER_DESC desc{};
         const auto capacity = std::max(4096u, moving.count * 2);
@@ -422,10 +426,9 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
     const float distance = static_cast<float>(frame.distance);
     const float angle = static_cast<float>(frame.roll) * laneAngle;
     const auto here = tubePose(route, distance, frame.branch);
-    const auto behind = tubePose(route, distance - 3.3f, frame.branch);
-    const auto ahead = tubePose(route, distance + 23.0f, frame.branch);
-    const auto eye = behind.at(angle, 0.70f);
-    const auto target = ahead.at(angle, 1.32f);
+    const auto ahead = tubePose(route, distance + 28.0f, frame.branch);
+    const auto eye = here.at(angle, 1.22f);
+    const auto target = ahead.at(angle, 1.27f);
     const auto forward = unit(target - eye);
     const auto desiredUp = unit(here.center - here.at(angle, 1));
     const auto right = unit(cross(desiredUp, forward));
@@ -441,7 +444,7 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
     data.skyRight = components(right * (spread * aspect));
     data.skyUp = components(up * spread);
     data.skyForward = components(forward);
-    const auto sky = skyBlendAt(distance);
+    const auto sky = skyBlendAt(distance, route.sectorLength());
     const auto& from = atmospheres[sky.from];
     const auto& to = atmospheres[sky.to];
     data.sunFog = blend(from.sunFog, to.sunFog, sky.weight);
@@ -450,6 +453,11 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
     data.haze = blend(from.haze, to.haze, sky.weight);
     data.skyLayers = {static_cast<float>(sky.from), static_cast<float>(sky.to), sky.weight,
         skyTexture ? (software ? 2.0f : 1.0f) : 0.0f};
+    const bool onBranch = frame.junction < route.junctions.size()
+        && distance >= route.junctions[frame.junction].split;
+    const auto reflection = destinationTint(destinationAt(frame.junction,
+        onBranch ? frame.branch : route.laneBranches[frame.lane]));
+    data.laneReflection = {reflection[0], reflection[1], reflection[2], onBranch ? .54f : .36f};
     context->UpdateSubresource(constants.Get(), 0, nullptr, &data, 0, 0);
     context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
     context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
@@ -479,13 +487,13 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
         vertices += static_cast<int>(chunk.opaque.count);
     }
 
-    auto live = buildCraft(here, static_cast<float>(frame.roll));
+    livePills.clear();
     const auto first = std::lower_bound(route.pills.begin(), route.pills.end(), distance,
         [](const ScenePill& pill, float position) { return pill.distance < position; });
     for (auto it = first; it != route.pills.end() && it->distance < distance + end; ++it) {
-        appendPillMesh(live, route, *it);
+        appendPillMesh(livePills, route, *it);
     }
-    if (!uploadMoving(live)) {
+    if (!uploadMoving(livePills)) {
         return -1;
     }
     draw(moving);
@@ -521,9 +529,21 @@ bool RideViewport::hasSkyTextures() const
 void RideViewport::setFrame(const RideViewModel::Frame& frame)
 {
     frame_ = frame;
-    if (isExposed()) {
-        requestUpdate();
+    scheduleFrame();
+}
+
+void RideViewport::scheduleFrame()
+{
+    if (!isExposed() || failed_ || frameQueued_) {
+        return;
     }
+    frameQueued_ = true;
+    // RidePage already schedules the simulation. Coalesce repaint requests until
+    // that event has returned instead of scheduling a second frame timer.
+    QMetaObject::invokeMethod(this, [this] {
+        frameQueued_ = false;
+        render();
+    }, Qt::QueuedConnection);
 }
 
 bool RideViewport::event(QEvent* event)
@@ -541,16 +561,12 @@ bool RideViewport::event(QEvent* event)
 
 void RideViewport::exposeEvent(QExposeEvent*)
 {
-    if (isExposed()) {
-        requestUpdate();
-    }
+    scheduleFrame();
 }
 
 void RideViewport::resizeEvent(QResizeEvent*)
 {
-    if (isExposed()) {
-        requestUpdate();
-    }
+    scheduleFrame();
 }
 
 void RideViewport::render()

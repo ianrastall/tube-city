@@ -21,6 +21,8 @@ The ride uses the public Direct3D 11 and DXGI APIs inside a native `QWindow` hos
 
 One worker generates each 144 m scenery and tube chunk. The viewport retains a bounded window of nearby GPU mesh buffers and draws opaque objects before the transparent tube panels. Four equirectangular PNGs decode on a worker and upload together as a texture array. The renderer blends sky and lighting as the route crosses district boundaries. Hardware rendering uses sky reflections on glass and water, and compatible hardware gets 4× multisampling. WARP uses the same skies and a reduced pixel budget. Graphics initialization failure pauses the ride and leaves the route map available. [Sky textures and prompts](sky-textures.md)
 
+The viewport and heading-up minimap sample the same tube centerline. The route specifies the lane groups, the minimap and HUD identify each destination, and the viewport applies the same destination palette. A separate WASAPI worker synthesizes quiet stereo PCM and sends it to the default Windows output. The game runs even when an audio endpoint is absent.
+
 ### Records
 
 At a completed stop, compare score and elapsed milliseconds independently. A background task merges both maxima/minima with the saved pair under an application-local file lock. It writes one settings value and finishes before normal application close. The record key includes the course revision.

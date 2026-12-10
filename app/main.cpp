@@ -31,14 +31,15 @@ int main(int argc, char* argv[])
     renderCheck.setFlags(QCommandLineOption::HiddenFromHelp);
     arguments.addOption(renderCheck);
     QCommandLineOption districtPreview(QStringLiteral("district-preview"),
-        QStringLiteral("Open a temporary ride in district 1–4."), QStringLiteral("district"), QStringLiteral("1"));
+        QStringLiteral("Open a temporary ride in district 1–4 or the terminal (5)."), QStringLiteral("district"), QStringLiteral("1"));
     districtPreview.setFlags(QCommandLineOption::HiddenFromHelp);
     arguments.addOption(districtPreview);
     arguments.process(app);
 
     bool validDistrict = false;
     const int district = arguments.value(districtPreview).toInt(&validDistrict);
-    if (!validDistrict || district < 1 || district > 4) {
+    if (!validDistrict || district < 1 || district > 5
+        || (district == 5 && arguments.isSet(renderCheck))) {
         return 2;
     }
     tubecity::MainViewModel viewModel;

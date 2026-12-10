@@ -1,10 +1,10 @@
 # Tube City
 
-Tube City is a Windows desktop tube-riding game based on the original Unity Spark project. The 32.96 km route has four districts, eight lanes, 24 junctions and 125 pills. Each district has its own textured sky, lighting and landmark architecture.
+Tube City is a first-person Windows tube-riding game based on the original Unity Spark project. The 49.44 km route has four districts, eight lanes, 24 junctions and 125 pills. Each district has its own textured sky, lighting, landmarks and ambient sound.
 
-Choose **Start ride** on the route map. Press **Left** or **Right** to roll one lane. Hold **2** or **3** while pressing an arrow to roll farther. **Space** pauses or resumes the ride and **F11** toggles full screen. Changing tabs or leaving the app pauses the ride.
+Choose **Start ride** on the route map. Press **Left** or **Right** to roll one lane. Hold **2** or **3** while pressing an arrow to roll farther. **Space** pauses or resumes the ride and **F11** toggles full screen. The heading-up minimap, destination label and lane colors show which way each lane goes. Use **View > Ride sound** to mute or unmute the quiet audio. Changing tabs or leaving the app pauses the ride.
 
-Green **+** adds half of base speed, blue **−** subtracts half, purple resets speed to 1× and red doubles the point multiplier. Look for four advance markings in each pickup's lane and a lane-number cue in the HUD. Higher speed also increases points per metre. The map keeps the highest score and fastest completed time as separate local records for each pill layout. [Route and GUI design](docs/gui-plan.md) · [Sky textures](docs/sky-textures.md)
+Green **+** adds half of base speed, blue **−** subtracts half, purple resets speed to 1× and red doubles the point multiplier. Look for five color-matched chevrons in each pickup's lane and a lane-number cue in the HUD. Higher speed also increases points per metre. The map keeps the highest score and fastest completed time as separate local records for each course. [Route and GUI design](docs/gui-plan.md) · [Sky textures](docs/sky-textures.md)
 
 ## Install
 

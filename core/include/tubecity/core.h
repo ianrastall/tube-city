@@ -20,6 +20,7 @@ typedef struct tubecity_core_route {
     uint32_t stop_m;
     int32_t lane_count;
     uint32_t pill_count;
+    int32_t lane_branches[8];
     uint32_t junctions_m[24];
     uint32_t merges_m[24];
 } tubecity_core_route;

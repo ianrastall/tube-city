@@ -57,6 +57,7 @@ private:
     QAction* startRide_ = nullptr;
     QAction* pauseRide_ = nullptr;
     QAction* restartRide_ = nullptr;
+    QAction* rideSound_ = nullptr;
     bool holdingTwo_ = false;
     bool holdingThree_ = false;
     bool renderCheck_ = false;

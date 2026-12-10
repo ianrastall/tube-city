@@ -32,14 +32,6 @@ pub struct Ride {
     roll_duration: f64,
 }
 
-fn branch_for_lane(lane: i32) -> i32 {
-    match lane {
-        1..=3 => 1,
-        5..=7 => -1,
-        _ => 0,
-    }
-}
-
 impl Ride {
     fn new() -> Self {
         Self {
@@ -126,7 +118,7 @@ impl Ride {
             .zip(ROUTE.merges_m.get(self.frame.junction as usize))
         {
             if from < f64::from(split) && to >= f64::from(split) {
-                self.frame.branch = branch_for_lane(self.frame.lane);
+                self.frame.branch = ROUTE.lane_branches[self.frame.lane as usize];
             }
             if to >= f64::from(merge) {
                 self.frame.junction += 1;
@@ -212,30 +204,30 @@ mod tests {
     #[test]
     fn collects_each_effect_on_the_correct_lane() {
         let mut ride = Ride::new();
-        advance_to(&mut ride, 99.0);
+        advance_to(&mut ride, 148.0);
         assert_eq!(ride.frame.target_speed, 1.5);
         ride.roll(1);
-        advance_to(&mut ride, 159.0);
+        advance_to(&mut ride, 238.0);
         assert_eq!(ride.frame.points_multiplier, 2);
         assert_eq!(ride.frame.target_speed, 1.5);
         ride.roll(1);
-        advance_to(&mut ride, 219.0);
+        advance_to(&mut ride, 328.0);
         assert_eq!(ride.frame.target_speed, 1.0);
         ride.roll(1);
-        advance_to(&mut ride, 279.0);
+        advance_to(&mut ride, 418.0);
         assert_eq!(ride.frame.target_speed, 1.5);
         ride.roll(3);
-        advance_to(&mut ride, 339.0);
+        advance_to(&mut ride, 508.0);
         assert_eq!(ride.frame.lane, 6);
         assert_eq!(ride.frame.target_speed, 1.0);
         assert_eq!(ride.frame.points_multiplier, 2);
         ride.roll(1);
-        advance_to(&mut ride, 423.0);
+        advance_to(&mut ride, 633.0);
         assert_eq!(ride.frame.branch, -1);
         let before = ride.frame.collected;
-        advance_to(&mut ride, 572.0);
+        advance_to(&mut ride, 859.0);
         assert_eq!(ride.frame.collected, before + 1);
-        advance_to(&mut ride, 1441.0);
+        advance_to(&mut ride, 2164.0);
         assert_eq!(ride.frame.branch, 0);
     }
 

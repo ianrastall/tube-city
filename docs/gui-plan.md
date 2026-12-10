@@ -2,16 +2,16 @@
 
 ## Route map
 
-The desktop starts on the route map. The expanded profile covers 32.96 km, four times the 8.24 km Unity Spark draft. The first six junctions use the draft's split and merge distances. Three new sectors add 18 junctions with distinct spacing. Each junction offers a main tube, two side branches and five branch pickups. Five departure pills teach the controls before the first split.
+The desktop starts on the route map. The 49.44 km profile is 50% longer than the earlier desktop route. It keeps the order of the draft's first six split and merge spans and the three additional districts' 18 junctions. Each junction offers a main tube, two named side branches and five branch pickups. Five departure pills teach the controls before the first split.
 
 | Sector | Distance | Scenery direction |
 | --- | --- | --- |
-| City Center | 0–8.24 km | Copper sunset, a sandstone viaduct between two spires and stepped towers |
-| Harbor and Canal | 8.24–16.48 km | Cool marine haze, lighthouse lanterns, dock cranes and reflecting water |
-| Skyline and Gardens | 16.48–24.72 km | Bright cumulus, a glass conservatory, planted terraces and white needle towers |
-| Market and Towers | 24.72–32.96 km | Indigo twilight, an illuminated clock tower, awnings and lanterns |
+| City Center | 0–12.36 km | Copper sunset, a sandstone viaduct, stepped towers and quiet civic squares |
+| Harbor and Canal | 12.36–24.72 km | Cool marine haze, lighthouse lanterns, cargo boats, dock cranes and reflecting water |
+| Skyline and Gardens | 24.72–37.08 km | Bright cumulus, a glass conservatory, more open planted terraces and white needle towers |
+| Market and Towers | 37.08–49.44 km | Indigo twilight, a clock tower, lit awnings and varied blocks of apartment towers |
 
-Lanes 1 and 5 in the HUD continue straight. Lanes 2–4 select the right branch and lanes 6–8 select the left branch. The branch is decided at the split and stays selected through the merge. Each branch has its own elevation and rotated pill sequence. The City Center uses the draft's junction spans with the desktop course's regular left/right branch rules. It retains the starter course at the head of the 32.96 km ride.
+Lanes 1 and 5 in the HUD continue straight. Lanes 2–4 select the right branch and lanes 6–8 select the left branch. The branch is decided at the split and stays selected through the merge. Each branch has its own name, color, elevation and rotated pill sequence. The HUD lists the lanes for each destination and changes the “Track leads to” message as the player rolls.
 
 ## Screens and interaction
 
@@ -19,7 +19,7 @@ Lanes 1 and 5 in the HUD continue straight. Lanes 2–4 select the right branch 
 | --- | --- |
 | Route map | Scrollable route diagram with one row per sector, a pill legend, **Start ride**, the highest score and fastest completed time. |
 | Lane preview | Eight-lane cross section, current lane, roll controls and a pill tester. Changes to speed, red multiplier and points per metre appear immediately. |
-| Ride | A 3D viewport and status row with score, speed, multiplier, time, lane and district. Lit strips indicate branches. The HUD identifies upcoming pill types and their lanes. |
+| Ride | A cockpit-free first-person view, named destinations, a heading-up minimap, and score, speed, multiplier, time, lane and current section. A second destination-colored strip appears as the player approaches a split. |
 | Pause | **Space** or the pause/resume control freezes the simulation and timer. Switching tabs or losing application focus pauses the ride. |
 | Terminal | Show final score and elapsed time, with distinct indicators for each new record. Offer **Ride again** and **Route map**. |
 | Settings | Shared Titania appearance settings. On graphics failure, the map stays available. |
@@ -35,7 +35,9 @@ The native menu bar gives keyboard access to Settings, full screen and route con
 | Purple `↺` | Reset to 1× speed and keep the red-pill multiplier |
 | Red `×` | Double the points multiplier, up to 32× |
 
-The course has 50 green pills and 25 of each other color. Pickups are at least 60 m apart along the course, occupy different lanes within any single junction or the departure stretch, and preserve 150 m between any two successive uses of the same lane. Branch pickups sit at least 150 m from the split and merge, and the departure pickups are at least 72 m from either end of their stretch. The tunnel telegraphs each pickup with four lane markings at 84, 62, 40 and 18 m. Green uses lime plus signs on a narrow capsule and blue uses cobalt minus signs on a broad brake capsule.
+The course has 50 green pills and 25 of each other color. Pickups are at least 90 m apart along the course, occupy different lanes within any single junction or the departure stretch, and preserve 225 m between successive uses of the same lane. Branch pickups sit at least 225 m from the split and merge. The tunnel telegraphs each pickup with matching chevrons at 116, 91, 66, 41 and 17 m. The larger capsules retain the lime plus and cobalt minus symbols.
+
+Dim rings are set every 36 m. Between junctions the glass is nearly clear and reflects the current lane's color. The glass thickens at the split and merge, and the terminal walls are opaque warm white. The sound mix adds low propulsion hum, ring whooshes, changing outdoor ambience, and occasional wordless radio texture.
 
 The ride computes points per metre as `(10 / 28) × red multiplier × (1 + 0.5 × max(0, actual speed factor − 1))`. Score accumulation stops at the terminal and the timer stops at the platform. The highest score and fastest completed time are stored independently per course revision. Preview actions and incomplete rides do not enter the local records.
 

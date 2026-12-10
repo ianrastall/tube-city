@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <array>
 #include <memory>
 
 namespace tubecity {
@@ -46,7 +47,7 @@ public:
     [[nodiscard]] State state() const noexcept { return state_; }
     [[nodiscard]] const Frame& frame() const noexcept { return frame_; }
     [[nodiscard]] const RideRecords& records() const noexcept { return records_; }
-    [[nodiscard]] const RideRecords& previousRecords() const noexcept { return previousRecords_; }
+    [[nodiscard]] const std::array<RideRecords, 2>& previousRecords() const noexcept { return previousRecords_; }
     [[nodiscard]] RideRecords::Changes newRecords() const noexcept { return newRecords_; }
     [[nodiscard]] bool hasPendingRecordWrite() const noexcept { return pendingRecordWrites_ != 0; }
 
@@ -70,7 +71,7 @@ private:
     State state_ = State::Idle;
     Frame frame_;
     RideRecords records_;
-    RideRecords previousRecords_;
+    std::array<RideRecords, 2> previousRecords_;
     RideRecords::Changes newRecords_{};
     int pendingRecordWrites_ = 0;
     std::unique_ptr<Ride> ride_;

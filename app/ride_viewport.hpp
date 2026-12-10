@@ -29,6 +29,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void scheduleFrame();
     void render();
 
     struct Graphics;
@@ -36,6 +37,7 @@ private:
     std::shared_ptr<const SceneRoute> route_;
     RideViewModel::Frame frame_;
     bool failed_ = false;
+    bool frameQueued_ = false;
 };
 
 }

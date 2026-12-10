@@ -10,6 +10,7 @@ cbuffer Camera : register(b0)
     float4 keyLight;
     float4 districtHaze;
     float4 skyLayers;
+    float4 laneReflection;
 };
 
 Texture2DArray<float4> districtSkies : register(t0);
@@ -167,13 +168,15 @@ float4 scenePS(ScenePixel input) : SV_Target
         float2 panel = abs(input.uv - .5);
         float seam = smoothstep(.471, .496, max(panel.x, panel.y));
         float edgeGlint = smoothstep(.448, .47, panel.y) * (1 - smoothstep(.48, .495, panel.y));
-        float reflectionFade = (1 - smoothstep(135, 330, distanceToEye)) * grazing;
-        light = paint * (.23 + .25 * seam) + keyLight.rgb * (.52 * glint + .19 * edgeGlint);
+        float reflectionFade = (1 - smoothstep(80, 165, distanceToEye)) * grazing;
+        float localTint = laneReflection.w * (1 - smoothstep(85, 265, distanceToEye));
+        paint = lerp(paint, laneReflection.rgb, localTint);
+        light = paint * (.35 + .27 * seam) + keyLight.rgb * (.52 * glint + .19 * edgeGlint);
         if (reflectionFade > .06 && skyLayers.w < 1.5)
         {
             light += sky(reflected) * reflectionFade * .57;
         }
-        alpha = input.color.a * (.18 + 1.13 * grazing + .82 * seam + 1.45 * glint);
+        alpha = saturate(input.color.a * (.54 + .73 * grazing + .57 * seam + .65 * glint));
         alpha *= 1 - smoothstep(170, 410, distanceToEye);
     }
     else if (input.surface == 4)
@@ -190,13 +193,25 @@ float4 scenePS(ScenePixel input) : SV_Target
     }
     else if (input.surface == 5)
     {
-        float2 block = abs(frac(input.uv / float2(18, 26)) - .5);
-        float road = smoothstep(.43, .49, max(block.x, block.y));
-        light *= .75 + noise(input.world.xz / 12.0) * .33 - road * .29;
+        float2 block = abs(frac(input.world.xz / float2(31, 47)) - .5);
+        float road = smoothstep(.42, .48, max(block.x, block.y));
+        float stripe = smoothstep(.493, .5, block.x) * step(.50, frac(input.world.z * .16));
+        light *= .85 + noise(input.world.xz / 18.0) * .31 - road * .44;
+        light += stripe * districtHaze.rgb * (1 - smoothstep(65, 135, distanceToEye)) * .22;
     }
     else if (input.surface == 8)
     {
         light = paint * 1.28;
+    }
+    else if (input.surface == 9)
+    {
+        light = lerp(paint, float3(.95, .94, .88), .24) * .92;
+        alpha = input.color.a;
+    }
+    else if (input.surface == 10)
+    {
+        float panel = smoothstep(.472, .497, max(abs(input.uv.x - .5), abs(input.uv.y - .5)));
+        light = paint * (.72 + .17 * skyLit - .21 * panel);
     }
     float fog = 1 - exp(-max(distanceToEye - 15, 0) * sunFog.w);
     if (input.surface == 8)
@@ -204,5 +219,9 @@ float4 scenePS(ScenePixel input) : SV_Target
         fog *= .30;
     }
     float3 haze = districtHaze.rgb * (.77 + .23 * pow(saturate(dot(ray, sun)), 4));
+    if (input.surface == 10)
+    {
+        haze = float3(.69, .72, .71);
+    }
     return float4(display(lerp(light, haze, fog)), alpha);
 }

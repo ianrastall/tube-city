@@ -4,6 +4,7 @@
 #include <tubecity/version.hpp>
 
 #include <iterator>
+#include <algorithm>
 
 tubecity::MainViewModel::MainViewModel(QObject* parent)
     : QObject(parent)
@@ -11,6 +12,8 @@ tubecity::MainViewModel::MainViewModel(QObject* parent)
     if (const auto profile = tubecity::route()) {
         lengthMeters_ = profile->length_m;
         stopMeters_ = profile->stop_m;
+        terminalMeters_ = profile->terminal_m;
+        std::ranges::copy(profile->lane_branches, laneBranches_.begin());
         laneCount_ = profile->lane_count;
         for (size_t index = 0; index < std::size(profile->junctions_m); ++index) {
             junctions_.append(Junction{profile->junctions_m[index], profile->merges_m[index]});

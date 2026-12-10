@@ -1,4 +1,5 @@
 #include "route_preview.hpp"
+#include "course_theme.hpp"
 
 #include <tubecity/main_view_model.hpp>
 
@@ -157,19 +158,22 @@ void tubecity::ui::RouteMap::paintEvent(QPaintEvent* event)
         painter.setPen(QPen(theme.brush(QPalette::Midlight), 2));
         painter.drawLine(QPointF(margin, y), QPointF(end, y));
 
-        for (const auto& junction : viewModel_.junctions()) {
+        for (qsizetype index = 0; index < viewModel_.junctions().size(); ++index) {
+            const auto& junction = viewModel_.junctions().at(index);
             if (junction.splitMeters < startMeters || junction.splitMeters >= endMeters) {
                 continue;
             }
             const qreal left = x(junction.splitMeters);
             const qreal right = x(junction.mergeMeters);
             const qreal slant = (right - left) * 0.22;
-            for (const int side : {-1, 1}) {
+            for (const int side : {-1, 0, 1}) {
                 const qreal branchY = y + side * 23;
                 const QPolygonF branch{
                     QPointF(left, y), QPointF(left + slant, branchY),
                     QPointF(right - slant, branchY), QPointF(right, y),
                 };
+                const auto tint = destinationTint(destinationAt(static_cast<std::size_t>(index), side));
+                painter.setPen(QPen(QColor::fromRgbF(tint[0], tint[1], tint[2], .72f), 1.5));
                 painter.drawPolyline(branch);
             }
         }
