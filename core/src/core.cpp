@@ -35,3 +35,22 @@ std::optional<tubecity::Tally> tubecity::applyPill(uint32_t kind, const Tally& t
     }
     return std::nullopt;
 }
+
+tubecity::Ride::Ride() noexcept
+    : ride_(tubecity_core_ride_create())
+{
+}
+
+void tubecity::Ride::Deleter::operator()(tubecity_core_ride* ride) const noexcept
+{
+    tubecity_core_ride_destroy(ride);
+}
+
+std::optional<tubecity::RideSnapshot> tubecity::Ride::step(uint32_t ticks, int steps) noexcept
+{
+    RideSnapshot snapshot{};
+    if (tubecity_core_ride_step(ride_.get(), ticks, steps, &snapshot) == TUBECITY_CORE_OK) {
+        return snapshot;
+    }
+    return std::nullopt;
+}

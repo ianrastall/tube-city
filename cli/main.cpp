@@ -23,6 +23,22 @@ int main(int argc, char* argv[])
         std::println(stderr, "The route profile could not be read.");
         return 1;
     }
-    std::println(stderr, "Usage: tube-city-cli --version | --route");
+    if (command == "--replay") {
+        tubecity::Ride ride;
+        for (int second = 0; second < 1500; ++second) {
+            const auto frame = ride.step(120);
+            if (!frame) {
+                break;
+            }
+            if (frame->finished) {
+                std::println("Finished at {:.0f} m, score {}, time {:.3f} s, {} pills",
+                    frame->distance_m, static_cast<uint64_t>(frame->score), frame->elapsed_s, frame->collected);
+                return 0;
+            }
+        }
+        std::println(stderr, "The no-input replay could not finish.");
+        return 1;
+    }
+    std::println(stderr, "Usage: tube-city-cli --version | --route | --replay");
     return command.empty() || command == "--help" ? 0 : 2;
 }

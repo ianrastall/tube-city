@@ -34,6 +34,7 @@ enum {
 typedef struct tubecity_core_pill {
     uint32_t distance_m;
     int32_t branch;
+    int32_t lane;
     uint32_t kind;
 } tubecity_core_pill;
 
@@ -51,6 +52,31 @@ int32_t tubecity_core_get_pill(uint32_t index, tubecity_core_pill* output);
 int32_t tubecity_core_apply_pill(uint32_t kind, double speed, uint32_t points_multiplier,
     tubecity_core_tally* output);
 int32_t tubecity_core_roll_lane(int32_t lane, int32_t steps, int32_t* output);
+
+typedef struct tubecity_core_ride tubecity_core_ride;
+
+typedef struct tubecity_core_ride_snapshot {
+    double distance_m;
+    double elapsed_s;
+    double speed_mps;
+    double target_speed;
+    double score;
+    double roll_lanes;
+    int32_t lane;
+    int32_t branch;
+    uint32_t junction;
+    uint32_t points_multiplier;
+    uint32_t collected;
+    uint32_t last_pill_kind;
+    uint32_t finished;
+} tubecity_core_ride_snapshot;
+
+/* Each handle belongs to one thread at a time. The caller owns snapshot storage.
+   Advances 0–120 ticks at 120 Hz, with one optional signed roll command. */
+tubecity_core_ride* tubecity_core_ride_create(void);
+void tubecity_core_ride_destroy(tubecity_core_ride* ride);
+int32_t tubecity_core_ride_step(tubecity_core_ride* ride, uint32_t ticks, int32_t lane_steps,
+    tubecity_core_ride_snapshot* output);
 
 #ifdef __cplusplus
 }

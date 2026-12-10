@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "ride_page.hpp"
 #include "route_preview.hpp"
 
 #include <tubecity/main_view_model.hpp>
@@ -13,9 +14,11 @@
 #include <QCloseEvent>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -32,15 +35,27 @@ const QString geometryKey = QStringLiteral("window/geometry");
 
 }
 
-tubecity::ui::MainWindow::MainWindow(MainViewModel& viewModel, QWidget* parent)
+tubecity::ui::MainWindow::MainWindow(MainViewModel& viewModel, RideViewModel::Storage storage, QWidget* parent)
     : QMainWindow(parent)
     , viewModel_(viewModel)
+    , ride_(storage, this)
 {
     setWindowTitle(titania::identity().name);
     setMinimumSize(800, 500);
 
     buildMenus();
     buildPreview();
+    qApp->installEventFilter(this);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive && !renderCheck_) {
+            holdingTwo_ = false;
+            holdingThree_ = false;
+            ride_.pause();
+        }
+    });
+    connect(&ride_, &RideViewModel::recordWriteFailed, this, [this] {
+        statusBar()->showMessage(tr("Tube City could not save the ride records."));
+    });
     statusBar()->showMessage(viewModel_.status());
     connect(&viewModel_, &MainViewModel::statusChanged, this, [this] {
         statusBar()->showMessage(viewModel_.status());
@@ -65,20 +80,26 @@ void tubecity::ui::MainWindow::buildMenus()
     connect(fullScreen, &QAction::toggled, this, &MainWindow::setFullScreen);
 
     QMenu* route = menuBar()->addMenu(tr("&Route"));
+    startRide_ = route->addAction(tr("&Start ride"), this, &MainWindow::startRide);
+    pauseRide_ = route->addAction(tr("&Pause ride"), this, [this] {
+        if (ride_.state() == RideViewModel::State::Paused) {
+            startRide();
+        } else {
+            ride_.pause();
+        }
+    });
+    pauseRide_->setEnabled(false);
+    restartRide_ = route->addAction(tr("Restart ride…"), this, &MainWindow::restartRide);
+    restartRide_->setEnabled(false);
+    route->addSeparator();
     rollLeft_ = route->addAction(tr("Roll left"));
     rollLeft_->setShortcut(QKeySequence(Qt::Key_Left));
     rollLeft_->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    connect(rollLeft_, &QAction::triggered, this, [this] {
-        pages_->setCurrentWidget(lanePage_);
-        viewModel_.roll(-1);
-    });
+    connect(rollLeft_, &QAction::triggered, this, [this] { roll(-1); });
     rollRight_ = route->addAction(tr("Roll right"));
     rollRight_->setShortcut(QKeySequence(Qt::Key_Right));
     rollRight_->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    connect(rollRight_, &QAction::triggered, this, [this] {
-        pages_->setCurrentWidget(lanePage_);
-        viewModel_.roll(1);
-    });
+    connect(rollRight_, &QAction::triggered, this, [this] { roll(1); });
     rollLeft_->setEnabled(viewModel_.laneCount() > 0);
     rollRight_->setEnabled(viewModel_.laneCount() > 0);
 
@@ -91,7 +112,8 @@ void tubecity::ui::MainWindow::buildPreview()
 {
     pages_ = new QTabWidget(this);
     setCentralWidget(pages_);
-    auto* mapPage = new QWidget(pages_);
+    mapPage_ = new QWidget(pages_);
+    auto* mapPage = mapPage_;
     auto* mapLayout = new QVBoxLayout(mapPage);
     mapLayout->setContentsMargins(12, 12, 12, 12);
     mapLayout->setSpacing(8);
@@ -102,7 +124,22 @@ void tubecity::ui::MainWindow::buildPreview()
     auto* mapHeader = new QHBoxLayout;
     mapHeader->addWidget(summary);
     mapHeader->addStretch();
-    mapHeader->addWidget(new QLabel(tr("Highest score and fastest time"), mapPage));
+    auto* records = new QLabel(mapPage);
+    mapHeader->addWidget(records);
+    const auto showRecords = [this, records] {
+        const auto& times = ride_.records();
+        const QString missing = QStringLiteral("—");
+        records->setText(tr("Highest score %1   ·   Fastest time %2")
+            .arg(times.fastestMs ? QLocale().toString(times.highestScore) : missing,
+                times.fastestMs ? formatRideTime(times.fastestMs, true) : missing));
+    };
+    showRecords();
+    connect(&ride_, &RideViewModel::recordsChanged, this, showRecords);
+    auto* start = new QPushButton(tr("Start ride"), mapPage);
+    start->setEnabled(viewModel_.laneCount() > 0);
+    startRide_->setEnabled(start->isEnabled());
+    connect(start, &QPushButton::clicked, startRide_, &QAction::trigger);
+    mapHeader->addWidget(start);
     mapLayout->addLayout(mapHeader);
 
     auto* legend = new QLabel(tr("Green +  Speed +50%     Blue −  Speed −50%     Purple ↺  Speed to 1×     Red ×  Double points rate"), mapPage);
@@ -122,6 +159,13 @@ void tubecity::ui::MainWindow::buildPreview()
     content->setFocusPolicy(Qt::StrongFocus);
     content->addActions({rollLeft_, rollRight_});
     connect(pages_, &QTabWidget::currentChanged, this, [this] {
+        if (pages_->currentWidget() != ridePage_) {
+            holdingTwo_ = false;
+            holdingThree_ = false;
+            ride_.pause();
+        } else {
+            ridePage_->setFocus();
+        }
         if (pages_->currentWidget() == lanePage_) {
             lanePage_->setFocus();
         }
@@ -194,10 +238,123 @@ void tubecity::ui::MainWindow::buildPreview()
     connect(reset, &QPushButton::clicked, &viewModel_, &MainViewModel::resetTally);
     pillButtons->addWidget(reset);
     layout->addLayout(pillButtons);
+
+    ridePage_ = new RidePage(viewModel_, ride_, pages_);
+    const int rideIndex = pages_->addTab(ridePage_, tr("Ride"));
+    pages_->setTabEnabled(rideIndex, false);
+    connect(ridePage_, &RidePage::mapRequested, this, [this] { pages_->setCurrentWidget(mapPage_); });
+    connect(&ride_, &RideViewModel::stateChanged, this, [this, start] {
+        using State = RideViewModel::State;
+        const auto state = ride_.state();
+        const bool paused = state == State::Paused;
+        const QString action = paused ? tr("Resume ride") : (state == State::Running ? tr("Show ride") : tr("Start ride"));
+        start->setText(action);
+        startRide_->setText(action);
+        pauseRide_->setEnabled(paused || state == State::Running);
+        pauseRide_->setText(paused ? tr("Resume ride") : tr("Pause ride"));
+        restartRide_->setEnabled(paused || state == State::Running);
+    });
+}
+
+void tubecity::ui::MainWindow::restartRide()
+{
+    if (!ridePage_->canRender()) {
+        return;
+    }
+    const bool wasRunning = ride_.state() == RideViewModel::State::Running;
+    ride_.pause();
+    QMessageBox question(QMessageBox::Question, tr("Restart this ride?"),
+        tr("The current score and time will be discarded."), QMessageBox::NoButton, this);
+    auto* restart = question.addButton(tr("Restart ride"), QMessageBox::AcceptRole);
+    question.setDefaultButton(question.addButton(QMessageBox::Cancel));
+    question.exec();
+    if (question.clickedButton() == restart) {
+        pages_->setCurrentWidget(ridePage_);
+        ride_.start();
+    } else if (wasRunning && pages_->currentWidget() == ridePage_) {
+        ride_.resume();
+    }
+}
+
+void tubecity::ui::MainWindow::startRide()
+{
+    const int rideIndex = pages_->indexOf(ridePage_);
+    pages_->setTabEnabled(rideIndex, true);
+    pages_->setCurrentIndex(rideIndex);
+    if (!ridePage_->canRender()) {
+        return;
+    }
+    if (ride_.state() == RideViewModel::State::Paused) {
+        ridePage_->togglePause();
+    } else if (ride_.state() != RideViewModel::State::Running) {
+        ride_.start();
+    }
+}
+
+void tubecity::ui::MainWindow::startRenderCheck(const QString& reportPath)
+{
+    renderCheck_ = true;
+    startRide();
+    ridePage_->startRenderCheck(reportPath);
+}
+
+void tubecity::ui::MainWindow::roll(int direction)
+{
+    if (pages_->currentWidget() == ridePage_) {
+        ridePage_->roll(direction * (holdingThree_ ? 3 : holdingTwo_ ? 2 : 1));
+    } else {
+        pages_->setCurrentWidget(lanePage_);
+        viewModel_.roll(direction);
+    }
+}
+
+bool tubecity::ui::MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (pages_->currentWidget() != ridePage_ || QApplication::activeWindow() != this) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress
+        && event->type() != QEvent::KeyRelease) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (key->key() == Qt::Key_Space && QApplication::focusWidget() != ridePage_) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    switch (key->key()) {
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+    case Qt::Key_2:
+    case Qt::Key_3:
+    case Qt::Key_Space:
+        break;
+    default:
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (event->type() != QEvent::ShortcutOverride && !key->isAutoRepeat()) {
+        const bool pressed = event->type() == QEvent::KeyPress;
+        if (key->key() == Qt::Key_2) {
+            holdingTwo_ = pressed;
+        } else if (key->key() == Qt::Key_3) {
+            holdingThree_ = pressed;
+        } else if (pressed) {
+            if (key->key() == Qt::Key_Space) {
+                ridePage_->togglePause();
+            } else {
+                roll(key->key() == Qt::Key_Left ? -1 : 1);
+            }
+        }
+    }
+    key->accept();
+    return true;
 }
 
 void tubecity::ui::MainWindow::showSettings()
 {
+    ride_.pause();
     if (!settings_) {
         settings_ = new titania::SettingsWindow(this);
     }
@@ -243,7 +400,16 @@ void tubecity::ui::MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     event->ignore();
-    if (closing_) {
+    if (closing_ || waitingForRecords_) {
+        return;
+    }
+    ride_.pause();
+    if (ride_.hasPendingRecordWrite()) {
+        waitingForRecords_ = true;
+        connect(&ride_, &RideViewModel::recordWritesFinished, this, [this] {
+            waitingForRecords_ = false;
+            close();
+        }, Qt::SingleShotConnection);
         return;
     }
     closing_ = true;
@@ -276,5 +442,15 @@ bool tubecity::ui::MainWindow::smokeTest()
     const bool settingsShown = settings_ && settings_->isVisible()
         && settings_->windowTitle() == QStringLiteral("Settings - %1").arg(titania::identity().name);
     settings_->close();
-    return settingsShown;
+    startRide_->trigger();
+    if (!settingsShown || pages_->currentWidget() != ridePage_ || ride_.state() != RideViewModel::State::Running) {
+        return false;
+    }
+    rollRight_->trigger();
+    ride_.advance(30);
+    if (ride_.frame().lane != 1) {
+        return false;
+    }
+    pages_->setCurrentWidget(mapPage_);
+    return ride_.state() == RideViewModel::State::Paused;
 }

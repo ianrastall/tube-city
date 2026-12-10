@@ -24,6 +24,7 @@ public:
     struct PillMarker {
         quint32 distanceMeters;
         int branch;
+        int lane;
         PillKind kind;
     };
 
@@ -37,6 +38,7 @@ public:
     [[nodiscard]] int lane() const;
     [[nodiscard]] int laneCount() const;
     [[nodiscard]] quint32 lengthMeters() const;
+    [[nodiscard]] quint32 stopMeters() const { return stopMeters_; }
     [[nodiscard]] const QVector<Junction>& junctions() const;
     [[nodiscard]] const QVector<PillMarker>& pills() const;
     [[nodiscard]] double speed() const;
@@ -59,6 +61,7 @@ private:
     QVector<Junction> junctions_;
     QVector<PillMarker> pills_;
     quint32 lengthMeters_ = 0;
+    quint32 stopMeters_ = 0;
     int laneCount_ = 0;
     int lane_ = 0;
     double speed_ = 1;

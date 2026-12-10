@@ -169,7 +169,10 @@ void tubecity::ui::RouteMap::paintEvent(QPaintEvent* event)
             if (pill.distanceMeters < startMeters || pill.distanceMeters >= endMeters) {
                 continue;
             }
-            const QPointF point(x(pill.distanceMeters), y + pill.branch * 23);
+            // Stagger the departure pills above and below the main line to make the close spacing readable.
+            const qreal level = pill.branch == 0 ? (pill.lane == 7 ? 16.0 : pill.lane == 1 ? -17.0 : 0.0)
+                : pill.branch * 23.0;
+            const QPointF point(x(pill.distanceMeters), y + level);
             const auto style = pillStyle(pill.kind);
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor::fromRgb(style.color));

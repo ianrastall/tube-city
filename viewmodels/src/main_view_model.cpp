@@ -10,6 +10,7 @@ tubecity::MainViewModel::MainViewModel(QObject* parent)
 {
     if (const auto profile = tubecity::route()) {
         lengthMeters_ = profile->length_m;
+        stopMeters_ = profile->stop_m;
         laneCount_ = profile->lane_count;
         for (size_t index = 0; index < std::size(profile->junctions_m); ++index) {
             junctions_.append(Junction{profile->junctions_m[index], profile->merges_m[index]});
@@ -17,7 +18,7 @@ tubecity::MainViewModel::MainViewModel(QObject* parent)
         pills_.reserve(profile->pill_count);
         for (quint32 index = 0; index < profile->pill_count; ++index) {
             if (const auto marker = tubecity::pillAt(index)) {
-                pills_.append(PillMarker{marker->distance_m, marker->branch,
+                pills_.append(PillMarker{marker->distance_m, marker->branch, marker->lane,
                     static_cast<PillKind>(marker->kind)});
             }
         }

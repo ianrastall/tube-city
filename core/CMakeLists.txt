@@ -11,7 +11,7 @@ set(TUBECITY_CARGO_ENV "${CMAKE_COMMAND}" -E env
 add_custom_command(OUTPUT "${rust_library}"
     COMMAND ${TUBECITY_CARGO_ENV} "${TUBECITY_CARGO}" build --locked
         --target "${TUBECITY_RUST_TARGET}" ${rust_flags}
-    DEPENDS route/src/lib.rs route/Cargo.toml
+    DEPENDS route/src/lib.rs route/src/ride.rs route/Cargo.toml
         "${PROJECT_SOURCE_DIR}/Cargo.toml" "${PROJECT_SOURCE_DIR}/Cargo.lock"
         "${PROJECT_SOURCE_DIR}/rust-toolchain.toml"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"

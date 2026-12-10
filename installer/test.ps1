@@ -8,4 +8,4 @@ $root = Split-Path -Parent $PSScriptRoot
 
 & (Join-Path (Get-TitaniaUiRoot (Join-Path $root "build\$Preset")) 'tools\Test-TitaniaInstall.ps1') @App `
     -Setup (Join-Path $root 'build\installer\TubeCitySetup.exe') `
-    -CliExe 'tube-city-cli.exe' -CliArguments @('--route')
+    -CliExe 'tube-city-cli.exe' -CliArguments @('--replay')

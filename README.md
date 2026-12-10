@@ -1,6 +1,10 @@
 # Tube City
 
-Tube City is a Windows desktop port of a Unity Spark tube-riding game. The current build opens a schematic map of the expanded route and an interactive lane and pill preview. See the [GUI and port plan](docs/gui-plan.md).
+Tube City is a Windows desktop tube-riding game based on the original Unity Spark project. The 32.96 km route has four districts, eight lanes, 24 junctions and 104 pills.
+
+Choose **Start ride** on the route map. Press **Left** or **Right** to roll one lane. Hold **2** or **3** while pressing an arrow to roll farther. **Space** pauses or resumes the ride and **F11** toggles full screen. Changing tabs or leaving the app pauses the ride.
+
+Green adds half of base speed, blue subtracts half, purple resets speed to 1× and red doubles the point multiplier. Higher speed also increases points per metre. The terminal shows your final score and time. The map keeps the highest score and fastest completed time as separate local records. See the [route and GUI design](docs/gui-plan.md).
 
 ## Install
 
@@ -10,6 +14,7 @@ The CLI is installed beside the app:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Tube City\tube-city-cli.exe" --route
+& "$env:LOCALAPPDATA\Programs\Tube City\tube-city-cli.exe" --replay
 ```
 
 ## Build
