@@ -6,31 +6,30 @@ const LANE_COUNT: i32 = 8;
 const SECTOR_LENGTH: u32 = stretch(8240);
 const SECTORS: usize = 4;
 const SECTOR_ENTRANCES: [[u32; 6]; SECTORS] = [
-    [420, 1740, 3060, 4350, 5670, 6930],
-    [340, 1230, 2580, 4060, 5430, 7070],
-    [610, 1910, 2950, 4650, 5900, 7130],
-    [310, 1460, 2860, 4150, 5620, 6980],
+    [860, 2610, 4590, 6525, 8505, 10395],
+    [510, 2080, 3930, 6270, 8145, 10650],
+    [915, 2940, 4510, 6990, 8895, 10755],
+    [465, 2190, 4380, 6300, 8445, 10530],
 ];
 const SECTOR_EXITS: [[u32; 6]; SECTORS] = [
-    [1440, 2760, 4050, 5370, 6630, 7920],
-    [990, 2320, 3880, 5020, 6800, 7900],
-    [1660, 2690, 4360, 5630, 6870, 7950],
-    [1120, 2620, 3900, 5330, 6720, 7950],
+    [2160, 4140, 6075, 8055, 9945, 11880],
+    [1630, 3480, 5820, 7530, 10200, 11850],
+    [2490, 4060, 6540, 8445, 10305, 11925],
+    [1680, 3930, 5850, 7995, 10080, 11925],
 ];
 const JUNCTIONS_PER_SECTOR: usize = SECTOR_ENTRANCES[0].len();
 const JUNCTIONS: usize = SECTORS * JUNCTIONS_PER_SECTOR;
-const STARTER_PILLS: [(u32, i32, u32); 5] = [
-    (stretch(96), 0, 0),
-    (stretch(156), 1, 3),
-    (stretch(216), 2, 1),
-    (stretch(276), 3, 0),
-    (stretch(336), 6, 2),
+// Slot positions retain the red pickups from the previous course.
+const RED_SLOTS: [u32; JUNCTIONS] = [
+    4, 3, 2, 1, 0, 4, 3, 2, 1, 0, 4, 3, 3, 1, 0, 4, 3, 2, 2, 0, 4, 3, 2, 1,
 ];
-const BRANCH_PILLS: [u32; 5] = [0, 1, 0, 2, 3];
-const JUNCTION_CLEARANCE: u32 = stretch(150);
+const JUNCTION_CLEARANCE: u32 = 320;
+const POINT_PILL: u32 = 3;
 const OK: i32 = 0;
 const INVALID_ARGUMENT: i32 = 1;
 const INTERNAL_ERROR: i32 = 2;
+const MAX_SPEED_FACTOR: f64 = 5.0;
+const MAX_POINTS_MULTIPLIER: u32 = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -56,7 +55,7 @@ const fn sector_distances(local: [[u32; 6]; SECTORS]) -> [u32; JUNCTIONS] {
     while index < distances.len() {
         let sector = index / JUNCTIONS_PER_SECTOR;
         distances[index] =
-            sector as u32 * SECTOR_LENGTH + stretch(local[sector][index % JUNCTIONS_PER_SECTOR]);
+            sector as u32 * SECTOR_LENGTH + local[sector][index % JUNCTIONS_PER_SECTOR];
         index += 1;
     }
     distances
@@ -68,7 +67,7 @@ const ROUTE: Route = Route {
     terminal_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + stretch(8110),
     stop_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + stretch(8190),
     lane_count: LANE_COUNT,
-    pill_count: (JUNCTIONS * BRANCH_PILLS.len() + STARTER_PILLS.len()) as u32,
+    pill_count: JUNCTIONS as u32 + 1,
     lane_branches: [0, 1, 1, 1, 0, -1, -1, -1],
     junctions_m: sector_distances(SECTOR_ENTRANCES),
     merges_m: sector_distances(SECTOR_EXITS),
@@ -117,51 +116,46 @@ pub unsafe extern "C" fn tubecity_core_get_pill(index: u32, output: *mut Pill) -
 }
 
 fn pill_at(index: u32) -> Option<Pill> {
-    if let Some(&(distance_m, lane, kind)) = STARTER_PILLS.get(index as usize) {
+    if index == 0 {
         return Some(Pill {
-            distance_m,
+            distance_m: 264,
             branch: 0,
-            lane,
-            kind,
+            lane: 1,
+            kind: POINT_PILL,
         });
     }
-    let index = index as usize - STARTER_PILLS.len();
-    let junction = index / BRANCH_PILLS.len();
-    let entry = *ROUTE.junctions_m.get(junction)?;
+    let junction = (index - 1) as usize;
+    let marker = *RED_SLOTS.get(junction)?;
+    let entry = ROUTE.junctions_m[junction];
     let span = ROUTE.merges_m[junction] - entry;
-    let marker = index % BRANCH_PILLS.len();
-    let branch = if (marker + junction).is_multiple_of(2) {
+    let branch = if (marker as usize + junction).is_multiple_of(2) {
         -1
     } else {
         1
     };
-    let lane_offset = ((marker / 2 + junction) % 3) as i32;
+    let lane_offset = ((marker as usize / 2 + junction) % 3) as i32;
     let lane = if branch < 0 {
         7 - lane_offset
     } else {
         1 + lane_offset
     };
-    let safe_span = span - 2 * JUNCTION_CLEARANCE;
-    let offset = JUNCTION_CLEARANCE + safe_span * marker as u32 / (BRANCH_PILLS.len() - 1) as u32;
+    let distance_m = entry + JUNCTION_CLEARANCE + (span - 2 * JUNCTION_CLEARANCE) * marker / 4;
     Some(Pill {
-        distance_m: entry + offset,
+        distance_m,
         branch,
         lane,
-        kind: BRANCH_PILLS[(marker + junction) % BRANCH_PILLS.len()],
+        kind: POINT_PILL,
     })
 }
 
 fn apply_pill(kind: u32, speed: f64, points_multiplier: u32) -> Option<Tally> {
-    if !(1.0..=3.0).contains(&speed) || !(1..=32).contains(&points_multiplier) {
+    if kind != POINT_PILL
+        || !(1.0..=MAX_SPEED_FACTOR).contains(&speed)
+        || !(1..=MAX_POINTS_MULTIPLIER).contains(&points_multiplier)
+    {
         return None;
     }
-    let (speed, points_multiplier) = match kind {
-        0 => ((speed + 0.5).min(3.0), points_multiplier),
-        1 => ((speed - 0.5).max(1.0), points_multiplier),
-        2 => (1.0, points_multiplier),
-        3 => (speed, (points_multiplier * 2).min(32)),
-        _ => return None,
-    };
+    let points_multiplier = (points_multiplier * 2).min(MAX_POINTS_MULTIPLIER);
     Some(Tally {
         speed,
         points_multiplier,
@@ -209,29 +203,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn route_extends_the_draft_profile() {
+    fn route_preserves_its_length_and_fork_reading_windows() {
         let mut output = Route {
             length_m: 0,
             ..ROUTE
         };
         assert_eq!(unsafe { tubecity_core_get_route(&mut output) }, OK);
         assert_eq!(output.length_m, 49440);
-        assert_eq!(&output.junctions_m[..6], &SECTOR_ENTRANCES[0].map(stretch));
-        assert_eq!(&output.merges_m[..6], &SECTOR_EXITS[0].map(stretch));
-        assert_eq!(output.junctions_m[23], 47550);
+        assert_eq!(&output.junctions_m[..6], &SECTOR_ENTRANCES[0]);
+        assert_eq!(&output.merges_m[..6], &SECTOR_EXITS[0]);
+        assert_eq!(output.junctions_m[23], 47610);
         assert_eq!(output.stop_m, 49365);
-        for (index, (&split, &merge)) in output.junctions_m.iter().zip(&output.merges_m).enumerate()
-        {
-            assert!(split < merge);
-            assert!(
-                merge
-                    < output
-                        .junctions_m
-                        .get(index + 1)
-                        .copied()
-                        .unwrap_or(output.terminal_m)
-            );
+        let mut previous_merge = output.start_m;
+        for (&split, &merge) in output.junctions_m.iter().zip(&output.merges_m) {
+            assert!(split - previous_merge >= 450);
+            assert!(merge - split >= 2 * JUNCTION_CLEARANCE + 4 * 120);
+            previous_merge = merge;
         }
+        assert!(previous_merge < output.terminal_m);
         assert_eq!(
             unsafe { tubecity_core_get_route(std::ptr::null_mut()) },
             INVALID_ARGUMENT
@@ -239,33 +228,20 @@ mod tests {
     }
 
     #[test]
-    fn pills_keep_clear_of_entries_exits_and_each_other() {
-        let mut counts = [0; 4];
+    fn only_red_pills_remain_and_keep_clear_of_entries_and_exits() {
+        assert_eq!(ROUTE.pill_count, 25);
         let mut previous_distance = ROUTE.start_m;
-        let mut lane_last_distance = [0u32; 8];
-        let mut lanes_in_section = [false; 8];
         for index in 0..ROUTE.pill_count {
             let mut pill = pill_at(index).unwrap();
             assert_eq!(unsafe { tubecity_core_get_pill(index, &mut pill) }, OK);
-            assert!(pill.distance_m - previous_distance >= 90);
+            assert_eq!(pill.kind, POINT_PILL);
+            assert!(pill.distance_m - previous_distance >= 225);
             previous_distance = pill.distance_m;
-            let last_lane_pill = &mut lane_last_distance[pill.lane as usize];
-            assert!(*last_lane_pill == 0 || pill.distance_m - *last_lane_pill >= 225);
-            *last_lane_pill = pill.distance_m;
-            if index >= STARTER_PILLS.len() as u32
-                && (index as usize - STARTER_PILLS.len()).is_multiple_of(BRANCH_PILLS.len())
-            {
-                lanes_in_section = [false; 8];
-            }
-            assert!(!lanes_in_section[pill.lane as usize]);
-            lanes_in_section[pill.lane as usize] = true;
-            if (index as usize) < STARTER_PILLS.len() {
-                assert_eq!(pill.branch, 0);
-                assert!(
-                    (ROUTE.start_m + 108..=ROUTE.junctions_m[0] - 108).contains(&pill.distance_m)
-                );
+            if index == 0 {
+                assert_eq!((pill.branch, pill.lane), (0, 1));
+                assert!(pill.distance_m < ROUTE.junctions_m[0]);
             } else {
-                let junction = (index as usize - STARTER_PILLS.len()) / BRANCH_PILLS.len();
+                let junction = (index - 1) as usize;
                 assert!(
                     (ROUTE.junctions_m[junction] + JUNCTION_CLEARANCE
                         ..=ROUTE.merges_m[junction] - JUNCTION_CLEARANCE)
@@ -273,42 +249,24 @@ mod tests {
                 );
                 assert!(matches!((pill.branch, pill.lane), (-1, 5..=7) | (1, 1..=3)));
             }
-            counts[pill.kind as usize] += 1;
         }
         assert!(ROUTE.terminal_m - previous_distance >= JUNCTION_CLEARANCE);
-        assert_eq!(counts, [50, 25, 25, 25]);
         assert!(pill_at(ROUTE.pill_count).is_none());
     }
 
     #[test]
-    fn speed_and_red_pills_raise_tally_independently() {
-        let mut tally = Tally {
-            speed: 1.0,
-            points_multiplier: 1,
-            points_per_meter: 0.0,
-        };
+    fn red_pills_double_points_up_to_sixteen_at_any_valid_speed() {
+        let initial = apply_pill(POINT_PILL, 1.0, 1).unwrap();
+        let fast = apply_pill(POINT_PILL, 5.0, 8).unwrap();
+        assert_eq!(initial.points_multiplier, 2);
+        assert_eq!(fast.speed, 5.0);
+        assert_eq!(fast.points_multiplier, 16);
         assert_eq!(
-            unsafe { tubecity_core_apply_pill(0, 1.0, 1, &mut tally) },
-            OK
+            apply_pill(POINT_PILL, 5.0, 16).unwrap().points_multiplier,
+            16
         );
-        assert_eq!(tally.speed, 1.5);
-        assert!(tally.points_per_meter > 10.0 / 28.0);
-        assert_eq!(
-            unsafe { tubecity_core_apply_pill(1, 1.5, 1, &mut tally) },
-            OK
-        );
-        assert_eq!(tally.speed, 1.0);
-        assert_eq!(
-            unsafe { tubecity_core_apply_pill(3, 2.5, 2, &mut tally) },
-            OK
-        );
-        assert_eq!(tally.points_multiplier, 4);
-        assert_eq!(
-            unsafe { tubecity_core_apply_pill(2, 2.5, 4, &mut tally) },
-            OK
-        );
-        assert_eq!(tally.speed, 1.0);
-        assert_eq!(tally.points_multiplier, 4);
+        assert!(fast.points_per_meter > initial.points_per_meter);
+        assert!(apply_pill(0, 1.0, 1).is_none());
     }
 
     #[test]

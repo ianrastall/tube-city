@@ -24,7 +24,7 @@ set_target_properties(tubecity_rust PROPERTIES
     INTERFACE_LINK_LIBRARIES "kernel32;ntdll;userenv;ws2_32;advapi32;bcrypt")
 add_dependencies(tubecity_rust tubecity_rust_build)
 
-add_library(core STATIC src/core.cpp src/version.cpp
+add_library(core STATIC src/core.cpp src/course_pilot.cpp src/version.cpp
     include/tubecity/core.h include/tubecity/core.hpp include/tubecity/version.hpp)
 set_target_properties(core PROPERTIES OUTPUT_NAME tubecitycore POSITION_INDEPENDENT_CODE ON)
 target_include_directories(core PUBLIC include)

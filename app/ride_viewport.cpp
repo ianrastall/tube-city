@@ -1,4 +1,5 @@
 #include "ride_viewport.hpp"
+#include <QMouseEvent>
 
 #include <QElapsedTimer>
 #include <QEvent>
@@ -17,6 +18,7 @@
 #include "ride_scene_ps.hpp"
 #include "ride_sky_vs.hpp"
 #include "ride_sky_ps.hpp"
+#include "ride_hud_ps.hpp"
 
 #include <algorithm>
 #include <array>
@@ -113,28 +115,46 @@ struct RideViewport::Graphics {
     bool uploadMoving(const Mesh& mesh);
     bool uploadSkies(const SkyImages& images);
     void requestChunk(const std::shared_ptr<const SceneRoute>& route, int index);
-    int renderScene(const SceneRoute& route, const RideViewModel::Frame& frame);
+    int renderScene(const SceneRoute& route, const RideViewModel::Frame& frame, float liftDepth);
+    bool renderHud(QSize logical, const SceneRoute& route, const RideViewModel::Frame& frame, const RideHud& hud);
+    [[nodiscard]] LaneLabels placeLaneLabels(QSize logical) const;
+    [[nodiscard]] std::optional<int> laneAt(QSize logical, QPointF point) const;
     void draw(const Batch& batch);
 
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain1> swap;
     ComPtr<ID3D11Texture2D> backBuffer, multisampleColor;
-    ComPtr<ID3D11RenderTargetView> color;
+    ComPtr<ID3D11RenderTargetView> color, hudTarget;
     ComPtr<ID3D11DepthStencilView> depth;
     ComPtr<ID3D11VertexShader> sceneVs, skyVs;
-    ComPtr<ID3D11PixelShader> scenePs, skyPs;
+    ComPtr<ID3D11PixelShader> scenePs, skyPs, hudPs;
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11RasterizerState> rasterizer;
     ComPtr<ID3D11DepthStencilState> noDepth, readDepth;
-    ComPtr<ID3D11BlendState> alphaBlend;
+    ComPtr<ID3D11BlendState> alphaBlend, hudBlend;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11ShaderResourceView> skyTexture;
+    ComPtr<ID3D11Texture2D> hudImage;
+    ComPtr<ID3D11ShaderResourceView> hudTexture;
     ComPtr<ID3D11SamplerState> skySampler;
     Batch moving;
     Mesh livePills;
+    std::ptrdiff_t firstLivePill = -1;
+    int livePillChunk = -1;
+    quint32 livePillMask = 0;
+    float drawnDeckDepth = -1;
     UINT movingCapacity = 0;
     QSize size;
+    QSize hudRaster, hudLogical;
+    QImage hudOverlay;
+    QRegion previousHudCoverage;
+    RideHud lastHud;
+    LaneLabels laneLabels;
+    RideViewModel::Frame hudFrame;
+    TubePose cameraPose{};
+    Vector3 cameraOffset{}, rayRight{}, rayUp{}, rayForward{};
+    bool cameraReady = false;
     QString adapterName;
     bool software = false;
     bool uploadFailed = false;
@@ -226,6 +246,7 @@ bool RideViewport::Graphics::initialize(HWND hwnd)
         || FAILED(device->CreatePixelShader(ride_scene_ps, sizeof(ride_scene_ps), nullptr, &scenePs))
         || FAILED(device->CreateVertexShader(ride_sky_vs, sizeof(ride_sky_vs), nullptr, &skyVs))
         || FAILED(device->CreatePixelShader(ride_sky_ps, sizeof(ride_sky_ps), nullptr, &skyPs))
+        || FAILED(device->CreatePixelShader(ride_hud_ps, sizeof(ride_hud_ps), nullptr, &hudPs))
         || FAILED(device->CreateInputLayout(elements, static_cast<UINT>(std::size(elements)),
             ride_scene_vs, sizeof(ride_scene_vs), &layout))) {
         return false;
@@ -265,11 +286,15 @@ bool RideViewport::Graphics::initialize(HWND hwnd)
     channel.DestBlendAlpha = D3D11_BLEND_ZERO;
     channel.BlendOpAlpha = D3D11_BLEND_OP_ADD;
     channel.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    if (FAILED(device->CreateBlendState(&blend, &alphaBlend))) {
+        return false;
+    }
+    channel.SrcBlend = D3D11_BLEND_ONE;
     const bool created = SUCCEEDED(device->CreateBuffer(&uniform, nullptr, &constants))
         && SUCCEEDED(device->CreateRasterizerState(&raster, &rasterizer))
         && SUCCEEDED(device->CreateDepthStencilState(&skyDepth, &noDepth))
         && SUCCEEDED(device->CreateDepthStencilState(&glassDepth, &readDepth))
-        && SUCCEEDED(device->CreateBlendState(&blend, &alphaBlend));
+        && SUCCEEDED(device->CreateBlendState(&blend, &hudBlend));
     if (created) {
         QPromise<SkyImages> promise;
         skiesReady.setFuture(promise.future());
@@ -318,6 +343,7 @@ bool RideViewport::Graphics::resize(QSize pixels)
     }
     context->OMSetRenderTargets(0, nullptr, nullptr);
     color.Reset();
+    hudTarget.Reset();
     depth.Reset();
     backBuffer.Reset();
     multisampleColor.Reset();
@@ -342,7 +368,8 @@ bool RideViewport::Graphics::resize(QSize pixels)
         }
         targetTexture = multisampleColor.Get();
     }
-    if (FAILED(device->CreateRenderTargetView(targetTexture, nullptr, &color))) {
+    if (FAILED(device->CreateRenderTargetView(targetTexture, nullptr, &color))
+        || FAILED(device->CreateRenderTargetView(backBuffer.Get(), nullptr, &hudTarget))) {
         return false;
     }
     texture.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -421,28 +448,38 @@ void RideViewport::Graphics::draw(const Batch& batch)
     context->Draw(batch.count, 0);
 }
 
-int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewModel::Frame& frame)
+int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewModel::Frame& frame, float liftDepth)
 {
     const float distance = static_cast<float>(frame.distance);
-    const float angle = static_cast<float>(frame.roll) * laneAngle;
+    const float terminalAlign = std::clamp((distance - route.terminal) / 43, 0.0f, 1.0f);
+    const float angle = std::remainder(static_cast<float>(frame.roll), 8.0f) * laneAngle
+        * (1 - terminalAlign * terminalAlign * (3 - 2 * terminalAlign));
     const auto here = tubePose(route, distance, frame.branch);
     const auto ahead = tubePose(route, distance + 28.0f, frame.branch);
-    const auto eye = here.at(angle, 1.22f);
-    const auto target = ahead.at(angle, 1.27f);
+    constexpr float cameraRadius = 2.06f;
+    const Vector3 descent{0, liftDepth, 0};
+    const auto rideEye = here.at(angle, cameraRadius);
+    const auto eye = rideEye - descent;
+    const auto target = ahead.at(angle, cameraRadius) - descent;
     const auto forward = unit(target - eye);
-    const auto desiredUp = unit(here.center - here.at(angle, 1));
-    const auto right = unit(cross(desiredUp, forward));
+    const auto right = unit(cross(here.center - rideEye, forward));
     const auto up = unit(cross(forward, right));
     const auto aspect = static_cast<float>(size.width()) / static_cast<float>(size.height());
-    const float fov = 1.05f + 0.09f * std::clamp((static_cast<float>(frame.speed) - 28) / 56, 0.0f, 1.0f);
+    const float fov = 1.05f + 0.09f * std::clamp((static_cast<float>(frame.speed) - 28) / 112, 0.0f, 1.0f);
     const float spread = std::tan(fov * 0.5f);
+    cameraPose = here;
+    cameraOffset = eye - here.center;
+    rayRight = right * (spread * aspect);
+    rayUp = up * spread;
+    rayForward = forward;
+    cameraReady = true;
     const float end = software ? 410.0f : 590.0f;
     Constants data{};
     XMStoreFloat4x4(&data.viewProjection,
         XMMatrixLookAtLH(xm(eye), xm(target), xm(up)) * XMMatrixPerspectiveFovLH(fov, aspect, 0.08f, end));
     data.eyeTime = components(eye, static_cast<float>(frame.time));
-    data.skyRight = components(right * (spread * aspect));
-    data.skyUp = components(up * spread);
+    data.skyRight = components(rayRight);
+    data.skyUp = components(rayUp);
     data.skyForward = components(forward);
     const auto sky = skyBlendAt(distance, route.sectorLength());
     const auto& from = atmospheres[sky.from];
@@ -455,9 +492,18 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
         skyTexture ? (software ? 2.0f : 1.0f) : 0.0f};
     const bool onBranch = frame.junction < route.junctions.size()
         && distance >= route.junctions[frame.junction].split;
-    const auto reflection = destinationTint(destinationAt(frame.junction,
-        onBranch ? frame.branch : route.laneBranches[frame.lane]));
-    data.laneReflection = {reflection[0], reflection[1], reflection[2], onBranch ? .54f : .36f};
+    const auto current = destinationTint(destinationAt(onBranch ? frame.junction
+        : (frame.junction ? frame.junction - 1 : 0), onBranch ? frame.branch : 0));
+    auto reflection = current;
+    if (!onBranch && frame.junction < route.junctions.size()) {
+        const auto planned = destinationTint(destinationAt(frame.junction, route.laneBranches[frame.lane]));
+        const float blendToLane = std::clamp((laneTintApproach - (route.junctions[frame.junction].split - distance))
+            / (laneTintApproach - 450), 0.0f, 1.0f);
+        for (int i = 0; i < 3; ++i) {
+            reflection[i] = std::lerp(current[i], planned[i], blendToLane);
+        }
+    }
+    data.laneReflection = {reflection[0], reflection[1], reflection[2], onBranch ? .15f : .09f};
     context->UpdateSubresource(constants.Get(), 0, nullptr, &data, 0, 0);
     context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
     context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
@@ -487,14 +533,31 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
         vertices += static_cast<int>(chunk.opaque.count);
     }
 
-    livePills.clear();
     const auto first = std::lower_bound(route.pills.begin(), route.pills.end(), distance,
         [](const ScenePill& pill, float position) { return pill.distance < position; });
-    for (auto it = first; it != route.pills.end() && it->distance < distance + end; ++it) {
-        appendPillMesh(livePills, route, *it);
-    }
-    if (!uploadMoving(livePills)) {
-        return -1;
+    const int pillChunk = static_cast<int>(distance) / chunkLength;
+    const auto firstIndex = first - route.pills.begin();
+    const float deckDepth = distance >= route.stop - end ? liftDepth : -1;
+    if (firstIndex != firstLivePill || pillChunk != livePillChunk || frame.availablePills != livePillMask
+        || deckDepth != drawnDeckDepth) {
+        livePills.clear();
+        const auto guideFrom = static_cast<float>(pillChunk * chunkLength) - 10;
+        const auto guideTo = guideFrom + chunkLength + 10 + end;
+        for (auto it = first; it != route.pills.end() && it->distance <= guideTo + pillGuideLead; ++it) {
+            if (frame.pillAvailable(it->kind)) {
+                appendPillGeometry(livePills, route, *it, guideFrom, guideTo);
+            }
+        }
+        if (deckDepth >= 0) {
+            appendTerminalDeck(livePills, route, deckDepth);
+        }
+        if (!uploadMoving(livePills)) {
+            return -1;
+        }
+        firstLivePill = firstIndex;
+        livePillChunk = pillChunk;
+        livePillMask = frame.availablePills;
+        drawnDeckDepth = deckDepth;
     }
     draw(moving);
     vertices += static_cast<int>(moving.count);
@@ -506,6 +569,113 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
         vertices += static_cast<int>(it->second.glass.count);
     }
     return vertices;
+}
+
+bool RideViewport::Graphics::renderHud(QSize logical, const SceneRoute& route,
+    const RideViewModel::Frame& frame, const RideHud& hud)
+{
+    constexpr double pixelBudget = 1920.0 * 1080;
+    const auto scale = std::min(1.0, std::sqrt(pixelBudget / (static_cast<double>(size.width()) * size.height())));
+    const auto raster = size * scale;
+    const bool resize = raster != hudRaster;
+    if (resize) {
+        hudImage.Reset();
+        hudTexture.Reset();
+        const auto desc = CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R8G8B8A8_UNORM,
+            static_cast<UINT>(raster.width()), static_cast<UINT>(raster.height()), 1, 1);
+        if (FAILED(device->CreateTexture2D(&desc, nullptr, &hudImage))
+            || FAILED(device->CreateShaderResourceView(hudImage.Get(), nullptr, &hudTexture))) {
+            return false;
+        }
+        hudOverlay = QImage(raster, QImage::Format_RGBA8888_Premultiplied);
+        if (hudOverlay.isNull()) {
+            return false;
+        }
+        hudRaster = raster;
+    }
+    if (resize || logical != hudLogical || hud != lastHud || std::abs(frame.roll - hudFrame.roll) > .008
+        || frame.lane != hudFrame.lane
+        || frame.junction != hudFrame.junction || frame.branch != hudFrame.branch
+        || frame.availablePills != hudFrame.availablePills
+        || std::abs(frame.distance - hudFrame.distance) >= 4.0) {
+        laneLabels = placeLaneLabels(logical);
+        const auto coverage = paintRideHud(hudOverlay, logical, route, frame, hud, laneLabels);
+        const auto dirty = resize ? QRegion(hudOverlay.rect()) : coverage.united(previousHudCoverage);
+        for (const QRect& area : dirty) {
+            const D3D11_BOX box{static_cast<UINT>(area.left()), static_cast<UINT>(area.top()), 0,
+                static_cast<UINT>(area.right() + 1), static_cast<UINT>(area.bottom() + 1), 1};
+            context->UpdateSubresource(hudImage.Get(), 0, &box,
+                hudOverlay.constScanLine(area.y()) + 4 * area.x(), static_cast<UINT>(hudOverlay.bytesPerLine()), 0);
+        }
+        previousHudCoverage = coverage;
+        hudLogical = logical;
+        hudFrame = frame;
+        lastHud = hud;
+    }
+    context->OMSetRenderTargets(1, hudTarget.GetAddressOf(), nullptr);
+    context->OMSetDepthStencilState(noDepth.Get(), 0);
+    context->OMSetBlendState(hudBlend.Get(), nullptr, 0xffffffff);
+    context->IASetInputLayout(nullptr);
+    context->VSSetShader(skyVs.Get(), nullptr, 0);
+    context->PSSetShader(hudPs.Get(), nullptr, 0);
+    context->PSSetShaderResources(1, 1, hudTexture.GetAddressOf());
+    context->Draw(3, 0);
+    ID3D11ShaderResourceView* empty = nullptr;
+    context->PSSetShaderResources(1, 1, &empty);
+    return true;
+}
+
+LaneLabels RideViewport::Graphics::placeLaneLabels(QSize logical) const
+{
+    const auto dot = [](Vector3 a, Vector3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const auto cameraRight = rayRight * (1 / dot(rayRight, rayRight));
+    const auto cameraUp = rayUp * (1 / dot(rayUp, rayUp));
+    const QRectF safe = QRectF(QPointF{}, logical).adjusted(27, 89, -27, -24);
+    LaneLabels labels;
+    labels.fill({-100, -100});
+    for (int lane = 0; lane < static_cast<int>(labels.size()); ++lane) {
+        const auto panel = cameraPose.at(static_cast<float>(lane) * laneAngle, tubeRadius) - cameraPose.center;
+        for (float distance = .5f; distance < 45; distance += .26f) {
+            const auto relative = panel - cameraOffset + cameraPose.forward * distance;
+            const auto cameraDepth = dot(relative, rayForward);
+            if (cameraDepth <= 0) {
+                continue;
+            }
+            const QPointF point((1 + dot(relative, cameraRight) / cameraDepth) * logical.width() * .5,
+                (1 - dot(relative, cameraUp) / cameraDepth) * logical.height() * .5);
+            if (safe.contains(point) && !hudCovers(logical, point + QPointF(14, -14))) {
+                labels[lane] = point;
+                break;
+            }
+        }
+    }
+    return labels;
+}
+
+std::optional<int> RideViewport::Graphics::laneAt(QSize logical, QPointF point) const
+{
+    if (!cameraReady) {
+        return std::nullopt;
+    }
+    const auto dot = [](Vector3 a, Vector3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const auto ray = rayForward + rayRight * static_cast<float>(2 * point.x() / logical.width() - 1)
+        + rayUp * static_cast<float>(1 - 2 * point.y() / logical.height());
+    const float x = dot(cameraOffset, cameraPose.right);
+    const float y = dot(cameraOffset, cameraPose.up);
+    const float dx = dot(ray, cameraPose.right);
+    const float dy = dot(ray, cameraPose.up);
+    const float a = dx * dx + dy * dy;
+    if (a < .0001f) {
+        return std::nullopt;
+    }
+    const float b = x * dx + y * dy;
+    const float c = x * x + y * y - tubeRadius * tubeRadius;
+    const float hit = (std::sqrt(b * b - a * c) - b) / a;
+    if (hit > 58) {
+        return std::nullopt;
+    }
+    const float angle = std::atan2(x + hit * dx, -(y + hit * dy));
+    return (static_cast<int>(std::lround(angle / laneAngle)) + 8) % 8;
 }
 
 RideViewport::RideViewport(std::shared_ptr<const SceneRoute> route)
@@ -521,14 +691,31 @@ QString RideViewport::rendererName() const
     return graphics_ ? graphics_->adapterName : QString{};
 }
 
+QSize RideViewport::renderingSize() const
+{
+    return graphics_ ? graphics_->size : QSize{};
+}
+
 bool RideViewport::hasSkyTextures() const
 {
     return graphics_ && graphics_->skyTexture.Get();
 }
 
-void RideViewport::setFrame(const RideViewModel::Frame& frame)
+std::optional<LaneLabels> RideViewport::renderedLaneLabels() const
+{
+    return graphics_ && graphics_->hudTexture ? std::optional(graphics_->laneLabels) : std::nullopt;
+}
+
+void RideViewport::setFrame(const RideViewModel::Frame& frame, RideHud hud)
 {
     frame_ = frame;
+    hud_ = std::move(hud);
+    scheduleFrame();
+}
+
+void RideViewport::setLiftDepth(float meters)
+{
+    liftDepth_ = meters;
     scheduleFrame();
 }
 
@@ -569,6 +756,22 @@ void RideViewport::resizeEvent(QResizeEvent*)
     scheduleFrame();
 }
 
+void RideViewport::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && frame_.distance < route_->terminal) {
+        auto lane = graphics_ ? hudLaneAt(graphics_->laneLabels, event->position()) : std::nullopt;
+        if (!lane && graphics_ && !hudCovers(size(), event->position())) {
+            lane = graphics_->laneAt(size(), event->position());
+        }
+        if (lane) {
+            emit laneRequested(*lane);
+            event->accept();
+            return;
+        }
+    }
+    QWindow::mousePressEvent(event);
+}
+
 void RideViewport::render()
 {
     if (!isExposed() || failed_ || size().isEmpty()) {
@@ -578,7 +781,7 @@ void RideViewport::render()
     timer.start();
     const auto fail = [this] {
         failed_ = true;
-        emit renderingFailed(tr("The 3D view could not be rendered. Return to the map or restart Tube City to retry."));
+        emit renderingFailed(tr("The 3D view could not be rendered. Restart Tube City to retry."));
     };
     if (!graphics_) {
         graphics_ = std::make_unique<Graphics>(*this);
@@ -610,7 +813,7 @@ void RideViewport::render()
             graphics_->requestChunk(route_, first);
         }
     }
-    const int vertices = graphics_->renderScene(*route_, frame_);
+    const int vertices = graphics_->renderScene(*route_, frame_, liftDepth_);
     if (vertices < 0) {
         fail();
         return;
@@ -619,6 +822,10 @@ void RideViewport::render()
         graphics_->context->OMSetRenderTargets(0, nullptr, nullptr);
         graphics_->context->ResolveSubresource(graphics_->backBuffer.Get(), 0,
             graphics_->multisampleColor.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    }
+    if (!graphics_->renderHud(size(), *route_, frame_, hud_)) {
+        fail();
+        return;
     }
     const HRESULT result = graphics_->swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
     if (result == S_OK) {

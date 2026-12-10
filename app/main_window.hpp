@@ -3,15 +3,6 @@
 #include <tubecity/ride_view_model.hpp>
 
 #include <QMainWindow>
-#include <QPointer>
-
-class QLabel;
-class QAction;
-class QTabWidget;
-
-namespace titania {
-class SettingsWindow;
-}
 
 namespace tubecity {
 class MainViewModel;
@@ -27,8 +18,9 @@ class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(MainViewModel& viewModel, RideViewModel::Storage storage, QWidget* parent = nullptr);
     void startRenderCheck(const QString& reportPath, int district);
+    void startPlaythrough(const QString& reportPath);
 
-    // Exercises preview commands and settings in the offscreen app.smoke test.
+    // Exercises launch, steering and practice through the window's input handlers.
     [[nodiscard]] bool smokeTest();
 
 protected:
@@ -36,36 +28,24 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void buildMenus();
-    void buildPreview();
-    void startRide();
+    void startPractice();
     void restartRide();
-    void roll(int direction);
-    void showSettings();
+    void showAudio();
+    void showRecords();
+    [[nodiscard]] bool confirm(const QString& title, const QString& message, const QString& action);
     void restoreLayout();
     void setFullScreen(bool enabled);
 
     MainViewModel& viewModel_;
     RideViewModel ride_;
-    QTabWidget* pages_ = nullptr;
-    QWidget* mapPage_ = nullptr;
-    QWidget* lanePage_ = nullptr;
     RidePage* ridePage_ = nullptr;
-    QLabel* laneLabel_ = nullptr;
-    QAction* rollLeft_ = nullptr;
-    QAction* rollRight_ = nullptr;
-    QAction* startRide_ = nullptr;
-    QAction* pauseRide_ = nullptr;
-    QAction* restartRide_ = nullptr;
-    QAction* rideSound_ = nullptr;
-    bool holdingTwo_ = false;
-    bool holdingThree_ = false;
+    bool soundEnabled_ = true;
+    bool announcementsEnabled_ = true;
     bool renderCheck_ = false;
     QByteArray windowedGeometry_;
     bool closing_ = false;
     bool waitingForRecords_ = false;
     bool layoutSaved_ = false;
-    QPointer<titania::SettingsWindow> settings_;
 };
 
 }

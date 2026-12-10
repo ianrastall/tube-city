@@ -1,9 +1,10 @@
-use super::{INVALID_ARGUMENT, OK, ROUTE, apply_pill, pill_at, points_per_meter};
+use super::{INVALID_ARGUMENT, MAX_SPEED_FACTOR, OK, ROUTE, apply_pill, pill_at, points_per_meter};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const TICKS_PER_SECOND: f64 = 120.0;
 const STEP: f64 = 1.0 / TICKS_PER_SECOND;
 const BASE_SPEED: f64 = 28.0;
+const PRACTICE_APPROACH_M: u32 = 350;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -20,6 +21,7 @@ pub struct Snapshot {
     pub points_multiplier: u32,
     pub collected: u32,
     pub last_pill_kind: u32,
+    pub last_pill_index: u32,
     pub finished: u32,
 }
 
@@ -48,6 +50,7 @@ impl Ride {
                 points_multiplier: 1,
                 collected: 0,
                 last_pill_kind: u32::MAX,
+                last_pill_index: u32::MAX,
                 finished: 0,
             },
             next_pill: 0,
@@ -58,8 +61,20 @@ impl Ride {
         }
     }
 
+    fn practice(junction: u32) -> Option<Self> {
+        let split = *ROUTE.junctions_m.get(junction as usize)?;
+        let mut ride = Self::new();
+        let start = f64::from(split - PRACTICE_APPROACH_M);
+        ride.frame.distance_m = start;
+        ride.frame.junction = junction;
+        while pill_at(ride.next_pill).is_some_and(|pill| f64::from(pill.distance_m) <= start) {
+            ride.next_pill += 1;
+        }
+        Some(ride)
+    }
+
     fn roll(&mut self, steps: i32) {
-        if self.frame.finished != 0 || steps == 0 {
+        if self.frame.distance_m >= f64::from(ROUTE.terminal_m) || steps == 0 {
             return;
         }
         // Normalize the origin without losing the current direction on a wrap.
@@ -71,6 +86,33 @@ impl Ride {
         self.frame.roll_lanes = self.roll_from;
         self.roll_duration = (0.2 * (self.roll_to - self.roll_from).abs()).max(0.1);
         self.roll_elapsed = 0.0;
+    }
+
+    fn select_lane(&mut self, lane: i32, snap: bool) {
+        if self.frame.distance_m >= f64::from(ROUTE.terminal_m) {
+            return;
+        }
+        self.roll_elapsed = 0.0;
+        if snap {
+            self.frame.roll_lanes = f64::from(lane);
+            self.frame.lane = lane;
+            self.roll_from = f64::from(lane);
+            self.roll_to = self.roll_from;
+            self.roll_duration = 0.0;
+        } else {
+            self.roll_from = self.frame.roll_lanes.rem_euclid(8.0);
+            let delta = (f64::from(lane) - self.roll_from + 4.0).rem_euclid(8.0) - 4.0;
+            self.roll_to = self.roll_from + delta;
+            self.frame.roll_lanes = self.roll_from;
+            self.roll_duration = (0.2 * delta.abs()).max(0.1);
+        }
+    }
+
+    fn adjust_speed(&mut self, steps: i32) {
+        if self.frame.distance_m < f64::from(ROUTE.terminal_m) {
+            self.frame.target_speed =
+                (self.frame.target_speed + 0.5 * f64::from(steps)).clamp(1.0, MAX_SPEED_FACTOR);
+        }
     }
 
     fn tick(&mut self) {
@@ -138,11 +180,12 @@ impl Ride {
                     self.frame.target_speed,
                     self.frame.points_multiplier,
                 )
+                && tally.points_multiplier != self.frame.points_multiplier
             {
-                self.frame.target_speed = tally.speed;
                 self.frame.points_multiplier = tally.points_multiplier;
                 self.frame.collected += 1;
                 self.frame.last_pill_kind = pill.kind;
+                self.frame.last_pill_index = self.next_pill - 1;
             }
         }
         if to >= stop {
@@ -158,10 +201,46 @@ pub extern "C" fn tubecity_core_ride_create() -> *mut Ride {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn tubecity_core_ride_create_practice(junction: u32) -> *mut Ride {
+    catch_unwind(|| {
+        Ride::practice(junction).map_or(std::ptr::null_mut(), |ride| Box::into_raw(Box::new(ride)))
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tubecity_core_ride_destroy(ride: *mut Ride) {
     if !ride.is_null() {
         let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(ride) })));
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tubecity_core_ride_select_lane(
+    ride: *mut Ride,
+    lane: i32,
+    snap: u32,
+) -> i32 {
+    if ride.is_null() || !(0..8).contains(&lane) || snap > 1 {
+        return INVALID_ARGUMENT;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        unsafe { &mut *ride }.select_lane(lane, snap != 0);
+        OK
+    }))
+    .unwrap_or(super::INTERNAL_ERROR)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tubecity_core_ride_adjust_speed(ride: *mut Ride, steps: i32) -> i32 {
+    if ride.is_null() || !(-8..=8).contains(&steps) {
+        return INVALID_ARGUMENT;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        unsafe { &mut *ride }.adjust_speed(steps);
+        OK
+    }))
+    .unwrap_or(super::INTERNAL_ERROR)
 }
 
 #[unsafe(no_mangle)]
@@ -202,33 +281,60 @@ mod tests {
     }
 
     #[test]
-    fn collects_each_effect_on_the_correct_lane() {
+    fn red_pickup_doubles_points_without_changing_throttle() {
         let mut ride = Ride::new();
-        advance_to(&mut ride, 148.0);
-        assert_eq!(ride.frame.target_speed, 1.5);
-        ride.roll(1);
-        advance_to(&mut ride, 238.0);
+        ride.adjust_speed(1);
+        ride.select_lane(1, true);
+        advance_to(&mut ride, 268.0);
+        assert_eq!(ride.frame.collected, 1);
         assert_eq!(ride.frame.points_multiplier, 2);
         assert_eq!(ride.frame.target_speed, 1.5);
-        ride.roll(1);
-        advance_to(&mut ride, 328.0);
-        assert_eq!(ride.frame.target_speed, 1.0);
-        ride.roll(1);
-        advance_to(&mut ride, 418.0);
-        assert_eq!(ride.frame.target_speed, 1.5);
-        ride.roll(3);
-        advance_to(&mut ride, 508.0);
-        assert_eq!(ride.frame.lane, 6);
-        assert_eq!(ride.frame.target_speed, 1.0);
-        assert_eq!(ride.frame.points_multiplier, 2);
-        ride.roll(1);
-        advance_to(&mut ride, 633.0);
+        ride.select_lane(7, true);
+        advance_to(&mut ride, 863.0);
         assert_eq!(ride.frame.branch, -1);
-        let before = ride.frame.collected;
-        advance_to(&mut ride, 859.0);
-        assert_eq!(ride.frame.collected, before + 1);
         advance_to(&mut ride, 2164.0);
         assert_eq!(ride.frame.branch, 0);
+    }
+
+    #[test]
+    fn direct_lane_selection_uses_the_short_arc_and_can_preselect_at_departure() {
+        let mut ride = Ride::new();
+        ride.select_lane(7, true);
+        assert_eq!(ride.frame.lane, 7);
+        assert_eq!(ride.frame.elapsed_s, 0.0);
+        ride.select_lane(0, false);
+        assert_eq!(ride.roll_to, 8.0);
+        for _ in 0..25 {
+            ride.tick();
+        }
+        assert_eq!(ride.frame.lane, 0);
+        ride.select_lane(4, false);
+        for _ in 0..97 {
+            ride.tick();
+        }
+        assert_eq!(ride.frame.lane, 4);
+    }
+
+    #[test]
+    fn throttle_clamps_at_one_and_five_and_capped_reds_are_skipped() {
+        let mut ride = Ride::new();
+        ride.adjust_speed(-1);
+        assert_eq!(ride.frame.target_speed, 1.0);
+        ride.adjust_speed(8);
+        ride.adjust_speed(1);
+        assert_eq!(ride.frame.target_speed, 5.0);
+        ride.select_lane(1, true);
+        ride.frame.points_multiplier = 16;
+        advance_to(&mut ride, 535.0);
+        assert_eq!(ride.frame.collected, 0);
+        assert!(ride.frame.speed_mps > 139.9);
+        ride.adjust_speed(-1);
+        assert_eq!(ride.frame.target_speed, 4.5);
+        ride.adjust_speed(-8);
+        assert_eq!(ride.frame.target_speed, 1.0);
+        ride.frame.distance_m = f64::from(ROUTE.terminal_m);
+        ride.adjust_speed(1);
+        assert_eq!(ride.frame.target_speed, 1.0);
     }
 
     #[test]

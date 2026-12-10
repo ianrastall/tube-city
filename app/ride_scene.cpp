@@ -33,10 +33,12 @@ constexpr Tint frameBlue{0.24f, 0.38f, 0.49f, 1};
 constexpr Tint amber{0.98f, 0.50f, 0.20f, 1};
 constexpr Tint mint{0.27f, 0.77f, 0.66f, 1};
 constexpr Tint pale{0.77f, 0.88f, 0.91f, 1};
-constexpr Tint pills[]{{0.49f, 0.98f, 0.055f, 1}, {0.035f, 0.25f, 1.0f, 1},
-    {0.71f, 0.48f, 1.0f, 1}, {1.0f, 0.30f, 0.36f, 1}};
+constexpr Tint pills[]{{.52f, 1, .025f, 1}, {.045f, .46f, 1, 1},
+    {.49f, .095f, 1, 1}, {1, .075f, .035f, 1}};
 constexpr Vector3 worldUp{0, 1, 0};
 constexpr std::array landmarkOffsets{302.0f, 2940.0f, 5880.0f};
+constexpr float chamberLength = 64;
+constexpr Tint stationIvory{.85f, .87f, .84f, 1};
 
 struct TubeFinish {
     Tint glass;
@@ -183,7 +185,7 @@ void structuralRing(Mesh& mesh, const TubePose& a, const TubePose& b, Tint tint,
     }
 }
 
-void passageRing(SceneChunk& chunk, const SceneRoute& route, float station, int branch, bool openSides, Tint light)
+void passageRing(SceneChunk& chunk, const SceneRoute& route, float station, int branch, Tint light)
 {
     const auto a = tubePose(route, station, branch);
     const auto b = tubePose(route, station + .10f, branch);
@@ -194,9 +196,6 @@ void passageRing(SceneChunk& chunk, const SceneRoute& route, float station, int 
     for (int segment = 0; segment < 32; ++segment) {
         constexpr float step = pi / 16;
         const float angle = static_cast<float>(segment) * step;
-        if (openSides && std::abs(std::sin(angle + step * .5f)) > .55f) {
-            continue;
-        }
         ribbon(chunk.opaque, a, b, angle, angle + step, 3.325f, light, Surface::PassageRing);
         ribbon(chunk.glass, haloA, haloB, angle, angle + step, 3.32f, halo, Surface::PassageRing);
     }
@@ -221,35 +220,36 @@ void tube(SceneChunk& chunk, const SceneRoute& route, float start, float end, in
         const float entrance = ahead != route.junctions.end() ? ahead->split : route.terminal;
         const float edgeDistance = inside ? std::min(s - entrance, ahead->merge - s)
             : std::min(entrance - s, s - previousMerge);
-        const float junctionGlow = 1 - fade(18, 200, edgeDistance);
-        const bool throat = branch == 0 && inside && edgeDistance < 54;
+        const float junctionGlow = inside ? 1.0f : 1 - fade(0, 180, edgeDistance);
         const bool guideLanes = !inside && branch == 0;
-        const float laneEmphasis = guideLanes ? 1 - fade(35, 280, entrance - s) : 0;
+        const float laneEmphasis = guideLanes ? 1 - fade(450, laneTintApproach, entrance - s) : 0;
         const auto& style = tubeFinishes[districtAt(route, s)];
-        constexpr Tint stationIvory{.85f, .87f, .84f, 1};
-        const float approach = fade(route.terminal - 230, route.terminal, s);
+        const float approach = fade(route.terminal - 112, route.terminal, s);
         const auto& pathTint = destinationTint(destinationAt(
             inside ? junctionIndex : (junctionIndex ? junctionIndex - 1 : 0), branch));
-        Tint glass = mix(style.glass, pathTint, inside ? .52f : .29f);
+        Tint glass = mix(style.glass, pathTint, inside ? .66f : .40f);
         glass = mix(glass, stationIvory, approach * .82f);
-        glass[3] = std::lerp(.065f + (inside ? .086f : 0.0f) + .24f * junctionGlow, .92f, approach);
+        glass[3] = std::lerp(std::lerp(.30f, .60f, junctionGlow), 1.0f, approach);
         const auto longitudinal = tubePose(route, s + std::min(3.7f, glassWidth), branch);
         for (int side = 0; side < sides; ++side) {
             const float angle = slice * static_cast<float>(side);
-            if (throat && std::abs(std::sin(angle + slice * 0.5f)) > 0.55f) {
-                continue;
-            }
-            const int lane = ((side + 2) / 4) % 8;
+            const int pane = (side + 2) % sides;
+            const int lane = pane / 4;
             const auto tint = destinationTint(destinationAt(junctionIndex, guideLanes ? route.laneBranches[lane] : branch));
-            const float innerPanel = side % 4 == 0 || side % 4 == 3 ? .16f : 0.0f;
-            auto panel = mix(glass, tint, .16f + innerPanel + .26f * laneEmphasis);
-            panel[3] = glass[3] + (.022f + .06f * laneEmphasis) * (1 - approach);
+            const bool edgePane = pane % 4 == 0 || pane % 4 == 3;
+            const bool darkPane = (static_cast<int>(s / pitch) + lane) % 3 == 1;
+            auto panel = mix(glass, tint, (edgePane ? .96f : .81f) * laneEmphasis);
+            const float shade = darkPane ? .88f : edgePane ? 1.10f : 1.0f;
+            for (int channel = 0; channel < 3; ++channel) {
+                panel[channel] *= shade;
+            }
+            panel[3] = glass[3];
             ribbon(terminal ? chunk.opaque : chunk.glass, a, b, angle, angle + slice, tubeRadius,
-                terminal ? stationIvory : panel, terminal ? Surface::Terminal : Surface::Glass);
+                terminal ? stationIvory : panel, terminal ? Surface::Terminal : Surface::TubeGlass);
         }
         const bool wideRing = static_cast<int>(s / pitch) % 4 == 0;
         const auto rib = tubePose(route, s + std::min(wideRing ? 0.19f : 0.055f, glassWidth), branch);
-        if (!terminal && !throat && wideRing) {
+        if (!terminal && wideRing) {
             structuralRing(chunk.opaque, a, rib, mix(style.rib, stationIvory, approach),
                 mix(style.rail, stationIvory, approach));
             if (glassWidth > .43f) {
@@ -257,34 +257,157 @@ void tube(SceneChunk& chunk, const SceneRoute& route, float start, float end, in
                 const auto collarB = tubePose(route, s + .42f, branch);
                 ring(chunk.opaque, collarA, collarB, slice, frameBlue);
             }
-        } else if (!terminal && !throat) {
+        } else if (!terminal) {
             ring(chunk.opaque, a, rib, slice, frameBlue);
         }
         const float passage = std::ceil(s / passageRingSpacing) * passageRingSpacing;
-        if (passage < next) {
-            passageRing(chunk, route, passage, branch, throat,
+        if (passage < next && !terminal) {
+            passageRing(chunk, route, passage, branch,
                 mix(mix(style.rail, pathTint, .53f), stationIvory, approach));
         }
         for (int lane = 0; lane < 8; ++lane) {
-            const float angle = static_cast<float>(lane) * laneAngle;
+            const float boundary = (static_cast<float>(lane) - .5f) * laneAngle;
             const auto destination = destinationAt(junctionIndex, guideLanes ? route.laneBranches[lane] : branch);
             const auto tint = destinationTint(destination);
-            if (!terminal) {
-                ribbon(chunk.opaque, a, b, angle - 0.396f, angle - 0.377f, 3.438f,
-                    mix(style.rib, tint, .37f), Surface::Metal);
-            }
-            ribbon(chunk.opaque, a, b, angle - .034f, angle + .034f, 3.464f,
-                terminal ? Tint{.28f, .33f, .39f, 1} : cobalt,
+            ribbon(chunk.opaque, a, b, boundary - .024f, boundary + .024f, 3.447f,
+                terminal ? Tint{.28f, .33f, .39f, 1} : mix(style.rib, cobalt, .62f),
                 terminal ? Surface::Terminal : Surface::Metal);
-            const auto accent = mix(mix(style.rail, tint, .30f + laneEmphasis * .42f), stationIvory, approach);
-            ribbon(chunk.opaque, a, longitudinal, angle - .016f, angle + .016f, 3.42f, accent, Surface::Light);
+            const auto accent = mix(mix(style.rail, pale, .50f), stationIvory, approach);
+            ribbon(chunk.opaque, a, longitudinal, boundary - .009f, boundary + .009f, 3.425f, accent, Surface::Light);
             if (laneEmphasis > .05f) {
-                const float width = .031f + .021f * laneEmphasis;
-                ribbon(chunk.opaque, a, longitudinal, angle + .064f, angle + .064f + width, 3.405f,
-                    mix(style.rail, tint, .65f + .35f * laneEmphasis), Surface::Light);
+                ribbon(chunk.opaque, a, longitudinal, boundary + .033f, boundary + .061f, 3.415f,
+                    mix(style.rail, tint, .67f + .33f * laneEmphasis), Surface::Light);
             }
         }
         s = next;
+    }
+}
+
+void chamberRim(SceneChunk& chunk, const SceneRoute& route, float station, std::size_t junction)
+{
+    constexpr float step = pi / 16;
+    std::array<TubePose, 3> mouths;
+    for (int branch = -1; branch <= 1; ++branch) {
+        auto& mouth = mouths[branch + 1];
+        mouth = tubePose(route, station, branch);
+        const auto back = tubePose(route, station + .28f, branch);
+        const auto tint = destinationTint(destinationAt(junction, branch));
+        structuralRing(chunk.opaque, mouth, back, frameBlue, tint);
+        for (int part = 0; part < 32; ++part) {
+            const auto angle = static_cast<float>(part) * step;
+            ribbon(chunk.opaque, mouth, back, angle, angle + step, tubeRadius - .12f, tint, Surface::PassageRing);
+        }
+    }
+    // The plates connect the facing halves of the three rings and leave the bores open.
+    for (std::size_t side = 0; side + 1 < mouths.size(); ++side) {
+        for (int part = 0; part < 16; ++part) {
+            const auto a = static_cast<float>(part) * step;
+            const auto b = a + step;
+            const auto& left = mouths[side];
+            const auto& right = mouths[side + 1];
+            face(chunk.opaque, left.at(a, tubeRadius), left.at(b, tubeRadius),
+                right.at(-b, tubeRadius), right.at(-a, tubeRadius), left.forward * -1,
+                mix(frameBlue, pearl, .35f));
+        }
+    }
+}
+
+void chamber(SceneChunk& chunk, const SceneRoute& route, float start, float end, std::size_t junction)
+{
+    constexpr float step = pi / 16;
+    constexpr float pitch = 4;
+    for (float s = start; s < end;) {
+        const auto next = std::min(end, s + pitch);
+        const auto spine = tubePose(route, s, 0);
+        const auto nextSpine = tubePose(route, next, 0);
+        const bool rib = static_cast<int>(s / pitch) % 4 == 0;
+        for (const int side : {-1, 1}) {
+            const auto dir = static_cast<float>(side);
+            const auto arm = tubePose(route, s, side);
+            const auto nextArm = tubePose(route, next, side);
+            auto tint = mix(tubeFinishes[districtAt(route, s)].glass, destinationTint(destinationAt(junction, side)), .78f);
+            tint[3] = .60f;
+            const auto rim = tubePose(route, std::min(next, s + .25f), side);
+            const auto rimSpine = tubePose(route, std::min(next, s + .25f), 0);
+            for (int part = 0; part < 16; ++part) {
+                const auto a = dir * static_cast<float>(part) * step;
+                const auto b = a + dir * step;
+                ribbon(chunk.glass, arm, nextArm, a, b, tubeRadius, tint, Surface::TubeGlass);
+                if (rib) {
+                    ribbon(chunk.opaque, arm, rim, a, b, tubeRadius - .03f, frameBlue, Surface::Metal);
+                }
+            }
+            for (const float angle : {0.0f, pi}) {
+                const auto bridge = [&](const TubePose& endArm, const TubePose& endSpine, Mesh& mesh,
+                    Tint finish, Surface material, float radius) {
+                    const auto a = arm.at(angle, radius);
+                    const auto b = spine.at(angle, radius);
+                    face(mesh, a, b, endSpine.at(angle, radius), endArm.at(angle, radius),
+                        unit(b - spine.center), finish, material);
+                };
+                bridge(nextArm, nextSpine, chunk.glass, tint, Surface::TubeGlass, tubeRadius);
+                if (rib) {
+                    bridge(rim, rimSpine, chunk.opaque, frameBlue, Surface::Metal, tubeRadius - .03f);
+                }
+            }
+        }
+        for (int lane = 0; lane < static_cast<int>(route.laneBranches.size()); ++lane) {
+            const auto branch = route.laneBranches[lane];
+            const auto a = tubePose(route, s, branch);
+            const auto b = tubePose(route, next, branch);
+            const auto tint = destinationTint(destinationAt(junction, branch));
+            const float center = static_cast<float>(lane) * laneAngle;
+            for (const float offset : {-.33f, .33f}) {
+                ribbon(chunk.opaque, a, b, center + offset - .015f, center + offset + .015f,
+                    3.39f, tint, Surface::Light);
+            }
+        }
+        s = next;
+    }
+}
+
+Vector3 liftPoint(const TubePose& pose, float x, float y, float z)
+{
+    return pose.center + pose.right * x + worldUp * y + pose.forward * z;
+}
+
+void terminalShaft(Mesh& mesh, const SceneRoute& route)
+{
+    const auto pose = tubePose(route, route.stop, 0);
+    const auto p = [&](float x, float y, float z) { return liftPoint(pose, x, y, z); };
+    constexpr float bottom = -terminalLiftDepth - 4.0f;
+    constexpr float height = 4.0f;
+    constexpr float width = 3.65f;
+    constexpr float back = -5.0f;
+    constexpr float front = 8.5f;
+    const auto wall = [&](float z, float low, float high) {
+        face(mesh, p(-width, low, z), p(width, low, z), p(width, high, z), p(-width, high, z),
+            pose.forward * -1, stationIvory, Surface::Terminal);
+    };
+    wall(front, bottom, height);
+    wall(back, bottom, -tubeRadius);
+    wall(back, tubeRadius, height);
+    for (const auto y : {bottom, height}) {
+        face(mesh, p(-width, y, back), p(width, y, back), p(width, y, front), p(-width, y, front),
+            worldUp, stationIvory, Surface::Terminal);
+    }
+    for (int side : {-1, 1}) {
+        const float x = static_cast<float>(side) * width;
+        face(mesh, p(x, bottom, back), p(x, bottom, front), p(x, height, front), p(x, height, back),
+            pose.right * -static_cast<float>(side), stationIvory, Surface::Terminal);
+        const float railX = x * .965f;
+        for (float z : {-3.4f, 5.6f}) {
+            beam(mesh, p(railX, bottom, z), p(railX, height, z), .24f, frameBlue);
+            beam(mesh, p(railX * .98f, bottom + .5f, z), p(railX * .98f, height - .5f, z),
+                .071f, pale, Surface::Light);
+        }
+        for (float y : {-1.3f, -4.3f, -7.3f, -10.3f}) {
+            beam(mesh, p(railX, y, back + .14f), p(railX, y, front - .14f), .10f, frameBlue);
+        }
+    }
+    for (float y : {-1.3f, -4.3f, -7.3f, -10.3f}) {
+        beam(mesh, p(-3.2f, y, front - .12f), p(3.2f, y, front - .12f), .16f, frameBlue);
+        beam(mesh, p(-1.4f, y, front - .22f), p(1.4f, y, front - .22f), .105f, pale, Surface::Light);
     }
 }
 
@@ -562,10 +685,10 @@ void city(Mesh& mesh, const SceneRoute& route, float start, float end)
         const float intensity = development(district, local);
         const bool landmarkBlock = std::ranges::any_of(landmarkOffsets,
             [local](float position) { return std::abs(position - local) < 49; });
-        const Vector3 pier{center.x - 0.65f, -1, z - 0.65f};
-        box(mesh, pier, {1.3f, center.y - 3.0f, 1.3f}, frameBlue);
-        box(mesh, pier + Vector3{-2.0f, center.y - 5.0f, -1.2f}, {5.3f, 0.55f, 3.7f}, pearl);
+        box(mesh, {center.x - 5.0f, center.y - 4.35f, z - .85f}, {10, .56f, 1.7f}, pearl);
         for (int side : {-1, 1}) {
+            const Vector3 pier{center.x + 4.2f * static_cast<float>(side) - .65f, -1, z - .65f};
+            box(mesh, pier, {1.3f, center.y - 2.85f, 1.3f}, frameBlue);
             if (!landmarkBlock && intensity < .30f && slot % 2 == 0) {
                 const Vector3 open{center.x + static_cast<float>(side) * 67, 0, z};
                 if (district == 1) {
@@ -629,22 +752,22 @@ void pillGlyph(Mesh& mesh, unsigned kind, Vector3 origin, Vector3 horizontal, Ve
         const auto across = unit(cross(normal, b - a)) * weight;
         face(mesh, a + across, a - across, b - across, b + across, normal, tint, Surface::PillCue);
     };
-    switch (kind) {
-    case 0:
-        stroke(0, -.78f, 0, .78f);
-        [[fallthrough]];
-    case 1:
-        stroke(-.78f, 0, .78f, 0);
-        break;
-    case 2:
-        stroke(0, -.92f, -.83f, 0);
-        stroke(-.83f, 0, 0, .92f);
-        stroke(0, .92f, .83f, 0);
-        stroke(.83f, 0, 0, -.92f);
-        break;
-    default:
-        stroke(-.64f, -.64f, .64f, .64f);
-        stroke(-.64f, .64f, .64f, -.64f);
+    if (kind < 2) {
+        const float direction = kind == 0 ? 1.0f : -1.0f;
+        stroke(-.83f, -.39f * direction, 0, .53f * direction);
+        stroke(0, .53f * direction, .83f, -.39f * direction);
+    } else {
+        constexpr int segments = 16;
+        constexpr float step = 2 * pi / segments;
+        for (int segment = 0; segment < segments; ++segment) {
+            const float a = static_cast<float>(segment) * step;
+            const float b = a + step;
+            stroke(.96f * std::cos(a), .96f * std::sin(a), .96f * std::cos(b), .96f * std::sin(b));
+        }
+        stroke(-.49f, 0, .49f, 0);
+        if (kind == 3) {
+            stroke(0, -.49f, 0, .49f);
+        }
     }
 }
 
@@ -652,52 +775,61 @@ void capsule(Mesh& mesh, const TubePose& pose, const ScenePill& pill)
 {
     const Tint color = pills[pill.kind];
     const float angle = static_cast<float>(pill.lane) * laneAngle;
-    const Vector3 radial = unit(pose.at(angle, 1) - pose.center);
-    const Vector3 across = unit(cross(radial, pose.forward));
-    const Vector3 center = pose.at(angle, 2.22f);
-    const bool braking = pill.kind == 1;
-    const int sides = braking ? 8 : 12;
+    const Vector3 up = unit(pose.center - pose.at(angle, 1));
+    const Vector3 across = unit(cross(up, pose.forward));
+    const Vector3 center = pose.at(angle, tubeRadius - .67f);
+    constexpr int sides = 16;
     const float step = 2.0f * pi / static_cast<float>(sides);
-    const float length = braking ? .65f : 1.10f;
-    const float width = braking ? .92f : .77f;
+    constexpr float length = .88f;
     for (int side = 0; side < sides; ++side) {
         const float a = step * static_cast<float>(side);
-        const auto normal = [&](float t) { return across * std::sin(t) + radial * std::cos(t); };
+        const auto normal = [&](float t) { return across * std::sin(t) + up * std::cos(t); };
+        const auto ellipse = [&](float t) { return across * (.96f * std::sin(t)) + up * (.61f * std::cos(t)); };
         const auto aroundA = normal(a);
         const auto aroundB = normal(a + step);
         for (int band = 0; band < 8; ++band) {
             const float t0 = -pi / 2 + pi * static_cast<float>(band) / 8.0f;
             const float t1 = t0 + pi / 8.0f;
             const auto point = [&](float t, Vector3 around) {
-                return center + pose.forward * (std::sin(t) * length) + around * (std::cos(t) * width);
+                return center + pose.forward * (std::sin(t) * length) + around * std::cos(t);
             };
-            face(mesh, point(t0, aroundA), point(t0, aroundB), point(t1, aroundB), point(t1, aroundA),
+            face(mesh, point(t0, ellipse(a)), point(t0, ellipse(a + step)),
+                point(t1, ellipse(a + step)), point(t1, ellipse(a)),
                 unit((aroundA + aroundB) * std::cos(t0) + pose.forward * (2 * std::sin(t0))), color,
-                band == 3 || band == 4 ? Surface::PillCue : Surface::Metal);
+                band == 3 || band == 4 || band == 1 ? Surface::PillCue : Surface::Metal);
         }
     }
     const auto front = center - pose.forward * (length + .008f);
-    pillGlyph(mesh, pill.kind, front, across * .53f, radial * .53f, pose.forward * -1.0f, pale, .055f);
+    const auto normal = pose.forward * -1.0f;
+    Tint backing = mix(color, {.085f, .098f, .136f, 1}, .79f);
+    for (int side = 0; side < sides; ++side) {
+        const auto at = [&](float a) { return front + across * (.73f * std::sin(a)) + up * (.42f * std::cos(a)); };
+        const float a = static_cast<float>(side) * step;
+        face(mesh, at(a), at(a + step), front, front, normal, backing, Surface::PillCue);
+    }
+    pillGlyph(mesh, pill.kind, front + normal * .02f, across * .34f, up * .34f, normal, pale, .041f);
 }
 
 void guide(Mesh& mesh, const SceneRoute& route, const ScenePill& pill, float start, float end)
 {
     const float angle = static_cast<float>(pill.lane) * laneAngle;
-    for (float s : {pill.distance - 116, pill.distance - 91, pill.distance - 66,
-            pill.distance - 41, pill.distance - 17}) {
+    for (float s : {pill.distance - pillGuideLead, pill.distance - 235, pill.distance - 165,
+            pill.distance - 100, pill.distance - 45}) {
         if (s < start || s >= end) {
             continue;
         }
-        const auto a = tubePose(route, s, pill.branch);
-        const auto b = tubePose(route, s + 2.8f, pill.branch);
-        const auto c = tubePose(route, s + 4.5f, pill.branch);
         const auto tint = pills[pill.kind];
-        const auto normal = unit(a.center - a.at(angle, 1));
-        const auto inner = b.at(angle, 3.28f);
-        const auto point = c.at(angle, 3.28f);
-        for (float direction : {-1.0f, 1.0f}) {
-            face(mesh, a.at(angle + direction * .26f, 3.34f), point, inner,
-                a.at(angle + direction * .181f, 3.34f), normal, tint, Surface::PillCue);
+        for (float offset : {0.0f, 4.6f}) {
+            const auto a = tubePose(route, s + offset, pill.branch);
+            const auto b = tubePose(route, s + offset + 2.7f, pill.branch);
+            const auto c = tubePose(route, s + offset + 4.1f, pill.branch);
+            const auto normal = unit(a.center - a.at(angle, 1));
+            const auto inner = b.at(angle, 3.30f);
+            const auto point = c.at(angle, 3.30f);
+            for (float direction : {-1.0f, 1.0f}) {
+                face(mesh, a.at(angle + direction * .25f, 3.35f), point, inner,
+                    a.at(angle + direction * .17f, 3.35f), normal, tint, Surface::PillCue);
+            }
         }
     }
 }
@@ -720,36 +852,45 @@ SceneChunk buildSceneChunk(const SceneRoute& route, int chunk)
     const float end = std::min(start + chunkLength, route.length);
     city(result.opaque, route, start, end);
     landmarks(result, route, start, end);
-    tube(result, route, start, end, 0);
-    for (const auto& junction : route.junctions) {
-        const float begin = std::max(start, junction.split + 33);
-        const float finish = std::min(end, junction.merge - 33);
-        if (begin < finish) {
-            tube(result, route, begin, finish, -1);
-            tube(result, route, begin, finish, 1);
+    const float tubeEnd = std::min(end, route.stop - 5);
+    float cursor = start;
+    for (std::size_t index = 0; index < route.junctions.size(); ++index) {
+        const auto& junction = route.junctions[index];
+        if (junction.merge <= start) {
+            continue;
         }
+        if (junction.split >= tubeEnd) {
+            break;
+        }
+        const float splitMouths = junction.split + chamberLength;
+        const float mergeMouths = junction.merge - chamberLength;
+        tube(result, route, cursor, std::min(tubeEnd, junction.split), 0);
+        chamber(result, route, std::max(start, junction.split), std::min(tubeEnd, splitMouths), index);
+        for (const int branch : {-1, 0, 1}) {
+            tube(result, route, std::max(start, splitMouths), std::min(tubeEnd, mergeMouths), branch);
+        }
+        chamber(result, route, std::max(start, mergeMouths), std::min(tubeEnd, junction.merge), index);
+        for (const float station : {splitMouths, mergeMouths}) {
+            if (station >= start && station < end) {
+                chamberRim(result, route, station, index);
+            }
+        }
+        cursor = std::max(start, junction.merge);
     }
-    for (const auto& pill : route.pills) {
-        guide(result.opaque, route, pill, start, end);
+    tube(result, route, cursor, tubeEnd, 0);
+    if (route.stop - 5 >= start && route.stop - 5 < end) {
+        terminalShaft(result.opaque, route);
     }
     if (chunk == 0) {
         for (float s = 2.0f; s < std::min(150.0f, end); s += 7.0f) {
             const auto a = tubePose(route, s, 0);
             const auto b = tubePose(route, s + 0.42f, 0);
             ring(result.opaque, a, b, 2.0f * pi / 32, pearl);
-            ribbon(result.opaque, a, tubePose(route, s + 6.8f, 0), -0.93f, -0.87f, 3.39f, amber, Surface::Light);
-            ribbon(result.opaque, a, tubePose(route, s + 6.8f, 0), 0.87f, 0.93f, 3.39f, amber, Surface::Light);
-        }
-    }
-    const float bulkhead = route.length - 12;
-    if (bulkhead >= start && bulkhead < end) {
-        const auto frame = tubePose(route, bulkhead, 0);
-        const auto normal = frame.forward * -1.0f;
-        constexpr float step = pi / 16;
-        for (int segment = 0; segment < 32; ++segment) {
-            const float angle = static_cast<float>(segment) * step;
-            face(result.opaque, frame.at(angle, tubeRadius), frame.at(angle + step, tubeRadius),
-                frame.center, frame.center, normal, pale, Surface::Terminal);
+            const auto lensEnd = tubePose(route, s + 1.8f, 0);
+            for (float boundary : {-laneAngle * .5f, laneAngle * .5f}) {
+                ribbon(result.opaque, a, lensEnd, boundary - .012f, boundary + .012f,
+                    3.403f, mix(amber, frameBlue, .43f), Surface::Light);
+            }
         }
     }
     return result;
@@ -760,9 +901,27 @@ const Tint& pillTint(unsigned kind)
     return pills[kind];
 }
 
-void appendPillMesh(Mesh& mesh, const SceneRoute& route, const ScenePill& pill)
+void appendPillGeometry(Mesh& mesh, const SceneRoute& route, const ScenePill& pill, float near, float far)
 {
-    capsule(mesh, tubePose(route, pill.distance, pill.branch), pill);
+    guide(mesh, route, pill, near, far);
+    if (pill.distance <= far) {
+        capsule(mesh, tubePose(route, pill.distance, pill.branch), pill);
+    }
+}
+
+void appendTerminalDeck(Mesh& mesh, const SceneRoute& route, float lowered)
+{
+    const auto pose = tubePose(route, route.stop, 0);
+    const float floor = -3.25f - lowered;
+    const auto p = [&](float x, float z) { return liftPoint(pose, x, floor, z); };
+    face(mesh, p(-3.4f, -4.8f), p(3.4f, -4.8f), p(3.4f, 6.2f), p(-3.4f, 6.2f),
+        worldUp, frameBlue, Surface::Metal);
+    for (float x : {-3.06f, 3.06f}) {
+        beam(mesh, p(x, -4.75f), p(x, 6.13f), .092f, amber, Surface::Light);
+    }
+    for (float z : {4.95f, 5.30f, 5.65f}) {
+        beam(mesh, p(-2.85f, z), p(2.85f, z), .095f, pale, Surface::Light);
+    }
 }
 
 }

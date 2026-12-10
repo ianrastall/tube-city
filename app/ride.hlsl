@@ -14,6 +14,7 @@ cbuffer Camera : register(b0)
 };
 
 Texture2DArray<float4> districtSkies : register(t0);
+Texture2D<float4> rideHud : register(t1);
 SamplerState skySampler : register(s0);
 
 struct SceneInput
@@ -103,6 +104,11 @@ float4 skyPS(SkyPixel input) : SV_Target
     return float4(display(sky(ray)), 1);
 }
 
+float4 hudPS(SkyPixel input) : SV_Target
+{
+    return rideHud.SampleLevel(skySampler, input.screenRay * float2(.5, -.5) + .5, 0);
+}
+
 ScenePixel sceneVS(SceneInput input)
 {
     ScenePixel output;
@@ -160,8 +166,9 @@ float4 scenePS(ScenePixel input) : SV_Target
     {
         light = paint * 1.28;
     }
-    else if (input.surface == 3)
+    else if (input.surface == 3 || input.surface == 11)
     {
+        bool tube = input.surface == 11;
         float grazing = pow(saturate(1 - abs(dot(normal, ray))), 3.2);
         float3 reflected = normalize(reflect(ray, normal));
         float glint = pow(saturate(dot(reflected, sun)), 32);
@@ -169,15 +176,16 @@ float4 scenePS(ScenePixel input) : SV_Target
         float seam = smoothstep(.471, .496, max(panel.x, panel.y));
         float edgeGlint = smoothstep(.448, .47, panel.y) * (1 - smoothstep(.48, .495, panel.y));
         float reflectionFade = (1 - smoothstep(80, 165, distanceToEye)) * grazing;
-        float localTint = laneReflection.w * (1 - smoothstep(85, 265, distanceToEye));
+        float localTint = tube ? laneReflection.w * (1 - smoothstep(50, 180, distanceToEye)) : 0;
         paint = lerp(paint, laneReflection.rgb, localTint);
-        light = paint * (.35 + .27 * seam) + keyLight.rgb * (.52 * glint + .19 * edgeGlint);
+        light = paint * ((tube ? .56 : .35) + .27 * seam) + keyLight.rgb * (.52 * glint + .19 * edgeGlint);
         if (reflectionFade > .06 && skyLayers.w < 1.5)
         {
-            light += sky(reflected) * reflectionFade * .57;
+            light += sky(reflected) * reflectionFade * (tube ? .42 : .57);
         }
-        alpha = saturate(input.color.a * (.54 + .73 * grazing + .57 * seam + .65 * glint));
-        alpha *= 1 - smoothstep(170, 410, distanceToEye);
+        alpha = tube ? input.color.a
+            : saturate(input.color.a * (.54 + .73 * grazing + .57 * seam + .65 * glint))
+                * (1 - smoothstep(170, 410, distanceToEye));
     }
     else if (input.surface == 4)
     {

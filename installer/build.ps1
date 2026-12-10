@@ -24,6 +24,7 @@ $rustNotices = Join-Path $rustSysroot 'share\doc\rust'
     -Notices @(
         (Join-Path $root 'LICENSE')
         (Join-Path $root 'THIRD_PARTY.md')
+        (Join-Path $root 'docs\announcement-recording.md')
         (Join-Path $rustNotices 'COPYRIGHT-library.html')
         (Join-Path $rustNotices 'licenses')
     )

@@ -30,6 +30,9 @@ int main(int argc, char* argv[])
         QStringLiteral("report"));
     renderCheck.setFlags(QCommandLineOption::HiddenFromHelp);
     arguments.addOption(renderCheck);
+    QCommandLineOption playthrough(QStringLiteral("playthrough-report"), QString{}, QStringLiteral("report"));
+    playthrough.setFlags(QCommandLineOption::HiddenFromHelp);
+    arguments.addOption(playthrough);
     QCommandLineOption districtPreview(QStringLiteral("district-preview"),
         QStringLiteral("Open a temporary ride in district 1–4 or the terminal (5)."), QStringLiteral("district"), QStringLiteral("1"));
     districtPreview.setFlags(QCommandLineOption::HiddenFromHelp);
@@ -38,17 +41,23 @@ int main(int argc, char* argv[])
 
     bool validDistrict = false;
     const int district = arguments.value(districtPreview).toInt(&validDistrict);
-    if (!validDistrict || district < 1 || district > 5
-        || (district == 5 && arguments.isSet(renderCheck))) {
+    if (!validDistrict || district < 1 || district > 5) {
         return 2;
     }
     tubecity::MainViewModel viewModel;
     const auto storage = arguments.isSet(smokeTest) || arguments.isSet(renderCheck) || arguments.isSet(districtPreview)
+        || arguments.isSet(playthrough)
         ? tubecity::RideViewModel::Storage::Memory : tubecity::RideViewModel::Storage::Local;
     tubecity::ui::MainWindow window(viewModel, storage);
+    if (arguments.isSet(smokeTest) || arguments.isSet(renderCheck) || arguments.isSet(playthrough)
+        || arguments.isSet(districtPreview)) {
+        window.setAttribute(Qt::WA_ShowWithoutActivating);
+    }
     window.show();
     if (arguments.isSet(smokeTest)) {
         QTimer::singleShot(0, &app, [&] { app.exit(window.smokeTest() ? 0 : 1); });
+    } else if (arguments.isSet(playthrough)) {
+        QTimer::singleShot(0, &app, [&] { window.startPlaythrough(arguments.value(playthrough)); });
     } else if (arguments.isSet(renderCheck) || arguments.isSet(districtPreview)) {
         QTimer::singleShot(0, &app, [&] { window.startRenderCheck(arguments.value(renderCheck), district - 1); });
     }

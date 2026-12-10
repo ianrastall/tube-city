@@ -2,6 +2,7 @@
 
 #include <titania/settings.hpp>
 #include <tubecity/core.hpp>
+#include <tubecity/course_pilot.hpp>
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -13,9 +14,13 @@
 
 namespace {
 
-const QString recordsKey = QStringLiteral("records/expanded-course-3/result");
+const QString recordsKey = QStringLiteral("records/expanded-course-7/result");
 const QString previousRecordsKeys[]{
     QStringLiteral("records/expanded-course-1/result"), QStringLiteral("records/expanded-course-2/result"),
+    QStringLiteral("records/expanded-course-3/result"),
+    QStringLiteral("records/expanded-course-4/result"),
+    QStringLiteral("records/expanded-course-5/result"),
+    QStringLiteral("records/expanded-course-6/result"),
 };
 const QString scoreKey = QStringLiteral("score");
 const QString timeKey = QStringLiteral("timeMs");
@@ -86,8 +91,11 @@ tubecity::RideViewModel::RideViewModel(Storage storage, QObject* parent)
             emit recordsChanged();
             watcher->deleteLater();
         });
-        watcher->setFuture(titania::readSettings({{recordsKey, QVariantMap{}},
-            {previousRecordsKeys[0], QVariantMap{}}, {previousRecordsKeys[1], QVariantMap{}}}));
+        QVariantMap defaults{{recordsKey, QVariantMap{}}};
+        for (const auto& key : previousRecordsKeys) {
+            defaults.insert(key, QVariantMap{});
+        }
+        watcher->setFuture(titania::readSettings(defaults));
     }
 }
 
@@ -103,10 +111,29 @@ void tubecity::RideViewModel::setState(State state)
 
 void tubecity::RideViewModel::start()
 {
-    ride_ = std::make_unique<Ride>();
+    begin(std::make_unique<Ride>(), std::nullopt);
+}
+
+void tubecity::RideViewModel::startPractice(quint32 junction)
+{
+    begin(std::make_unique<Ride>(junction), junction);
+}
+
+void tubecity::RideViewModel::begin(std::unique_ptr<Ride> ride, std::optional<quint32> practiceJunction)
+{
+    if (!ride->step(0)) {
+        return;
+    }
+    ride_ = std::move(ride);
+    practiceJunction_ = practiceJunction;
+    pilot_.reset();
     frame_ = {};
     newRecords_ = {};
-    setState(State::Running);
+    if (state_ == State::Ready) {
+        emit stateChanged();
+    } else {
+        setState(State::Ready);
+    }
     advance(0);
 }
 
@@ -119,34 +146,93 @@ void tubecity::RideViewModel::pause()
 
 void tubecity::RideViewModel::resume()
 {
-    if (state_ == State::Paused) {
+    if (state_ == State::Paused || state_ == State::Ready) {
         setState(State::Running);
     }
 }
 
 void tubecity::RideViewModel::advance(quint32 ticks, int laneSteps)
 {
-    if (state_ != State::Running) {
+    if (state_ != State::Running && state_ != State::Ready && state_ != State::Paused) {
         return;
+    }
+    if (state_ != State::Running) {
+        ticks = 0;
+        if (laneSteps != 0) {
+            selectLane((frame_.lane + laneSteps + 8) % 8);
+            return;
+        }
+    }
+    if (pilot_) {
+        if (const auto lane = pilot_->commandAt(frame_.distance)) {
+            if (!ride_->selectLane(*lane)) {
+                setState(State::Failed);
+                return;
+            }
+        }
     }
     const auto next = ride_->step(ticks, laneSteps);
     if (!next) {
         setState(State::Failed);
         return;
     }
+    if (pilot_) {
+        pilot_->observe(*next);
+    }
     frame_ = {
         next->distance_m, next->elapsed_s, next->speed_mps, next->target_speed, next->score,
         next->roll_lanes, next->lane, next->branch, next->junction, next->points_multiplier,
         next->collected, next->last_pill_kind,
     };
+    if (pillHasEffect(TUBECITY_PILL_POINTS, frame_.targetSpeed, frame_.multiplier)) {
+        frame_.availablePills = 1u << TUBECITY_PILL_POINTS;
+    }
     emit frameChanged();
     if (next->finished) {
         finish();
     }
 }
 
+void tubecity::RideViewModel::selectLane(int lane)
+{
+    if (state_ == State::Running || state_ == State::Ready || state_ == State::Paused) {
+        if (ride_->selectLane(lane, state_ != State::Running)) {
+            advance(0);
+        }
+    }
+}
+
+void tubecity::RideViewModel::enableCoursePilot()
+{
+    if (ride_ && ride_->adjustSpeed(8)) {
+        pilot_ = std::make_unique<CoursePilot>();
+        advance(0);
+    }
+}
+
+void tubecity::RideViewModel::adjustSpeed(int steps)
+{
+    if (state_ == State::Running && ride_->adjustSpeed(steps)) {
+        advance(0);
+    }
+}
+
+QString tubecity::RideViewModel::playthroughReport() const
+{
+    return pilot_ ? QString::fromStdString(pilot_->report()) : QString{};
+}
+
+bool tubecity::RideViewModel::playthroughPassed() const
+{
+    return pilot_ && pilot_->passed();
+}
+
 void tubecity::RideViewModel::finish()
 {
+    if (practiceJunction_) {
+        setState(State::Finished);
+        return;
+    }
     newRecords_ = records_.observe(static_cast<quint64>(frame_.score),
         static_cast<quint64>(std::llround(frame_.time * 1000)));
     if (newRecords_.score || newRecords_.time) {

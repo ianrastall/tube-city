@@ -1,9 +1,9 @@
 #include "ride_audio.hpp"
-#include "ride_scene.hpp"
 
 #include <windows.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <sapi.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <utility>
 
 namespace tubecity::ui {
 namespace {
@@ -25,14 +26,19 @@ constexpr float samplePeriod = 1.0f / sampleRate;
 
 struct Inputs {
     bool playing;
-    float distance;
     float speed;
     int district;
+    float intersectionOffset;
+};
+
+struct Levels {
+    bool audible = false;
+    bool intersection = false;
 };
 
 class Mix {
 public:
-    bool fill(std::int16_t* data, UINT32 frames, Inputs input);
+    Levels fill(std::int16_t* data, UINT32 frames, Inputs input);
 
 private:
     float noise();
@@ -42,12 +48,8 @@ private:
     float fast_ = 0;
     float lowAir_ = 0;
     float highAir_ = 0;
-    float sway_ = 0;
     float gain_ = 0;
     float speed_ = 0;
-    float day_ = 0;
-    float wave_ = 0;
-    float radio_ = 0;
     uint32_t random_ = 0x965df287;
 };
 
@@ -59,20 +61,18 @@ float Mix::noise()
     return static_cast<float>(random_ >> 8) * (2.0f / 16777215.0f) - 1.0f;
 }
 
-bool Mix::fill(std::int16_t* data, UINT32 frames, Inputs input)
+Levels Mix::fill(std::int16_t* data, UINT32 frames, Inputs input)
 {
-    bool audible = false;
-    constexpr std::array lowAir{.046f, .107f, .024f, .063f};
-    constexpr std::array highAir{.019f, .022f, .066f, .009f};
-    constexpr std::array sway{.17f, .28f, .61f, .12f};
+    Levels levels;
+    constexpr std::array lowAir{.022f, .047f, .013f, .031f};
+    constexpr std::array highAir{.009f, .012f, .024f, .007f};
     const auto district = std::clamp(input.district, 0, 3);
     const float targetGain = input.playing ? 1.0f : 0.0f;
     for (UINT32 i = 0; i < frames; ++i) {
         gain_ += (targetGain - gain_) * .00048f;
-        speed_ += (input.speed / 84.0f - speed_) * .00060f;
+        speed_ += (input.speed / 140.0f - speed_) * .00060f;
         lowAir_ += (lowAir[district] - lowAir_) * .00011f;
         highAir_ += (highAir[district] - highAir_) * .00011f;
-        sway_ += (sway[district] - sway_) * .00011f;
         engine_ += tau * samplePeriod * (37.0f + 37.0f * speed_);
         if (engine_ >= tau) {
             engine_ -= tau;
@@ -86,30 +86,25 @@ bool Mix::fill(std::int16_t* data, UINT32 frames, Inputs input)
         bass_ += (grain - bass_) * .013f;
         middle_ += (grain - middle_) * .067f;
         fast_ += (grain - fast_) * .19f;
-        wave_ = std::fmod(wave_ + tau * sway_ * samplePeriod, tau);
-        day_ = std::fmod(day_ + samplePeriod, 29.0f);
-        radio_ = std::fmod(radio_ + tau * (370.0f + 92.0f * std::sin(day_ * 2.1f)) * samplePeriod, tau);
-        const float motor = (std::sin(engine_) + .34f * std::sin(2 * engine_ + .7f)
-            + .11f * std::sin(3 * engine_)) * (.025f + .009f * speed_);
-        const float portal = std::remainder(input.distance + input.speed * static_cast<float>(i) * samplePeriod,
-            passageRingSpacing) / 2.35f;
-        const float whoosh = std::exp(-portal * portal) * std::min(1.0f, speed_ * 3) * .095f * middle_;
-        const float air = (lowAir_ * (bass_ - middle_) + highAir_ * (middle_ - fast_))
-            * (.74f + .26f * std::sin(wave_));
-        // A short, wordless radio squelch, well below the vehicle hum.
-        const float radioWindow = std::max(0.0f, 1 - std::abs(day_ - 19.4f) * 1.2f);
-        const float radio = .0042f * (fast_ - bass_) * radioWindow
-            * (.4f + .6f * std::sin(radio_) * std::sin(wave_ * 13));
-        const float sample = motor + whoosh + air + radio;
+        const float motor = (std::sin(engine_) + .23f * std::sin(2 * engine_ + .7f)
+            + .06f * std::sin(3 * engine_)) * (.011f + .005f * speed_);
+        const float travel = input.speed * static_cast<float>(i) * samplePeriod;
+        const float opening = (input.intersectionOffset + travel) / 10;
+        const float crossflow = std::abs(opening) < 3
+            ? std::exp(-opening * opening) * (.077f * (middle_ - bass_) + .038f * fast_)
+            : 0;
+        const float air = lowAir_ * (bass_ - middle_) + highAir_ * (middle_ - fast_);
+        const float sample = motor + crossflow + air;
         const float width = .22f * (middle_ - bass_) * (lowAir_ + highAir_);
         const auto pcm = [this](float value) {
             return static_cast<std::int16_t>(std::clamp(value * gain_, -.2f, .2f) * 32767.0f);
         };
         data[i * 2] = pcm(sample + width);
         data[i * 2 + 1] = pcm(sample - width);
-        audible |= data[i * 2] != 0 || data[i * 2 + 1] != 0;
+        levels.audible |= data[i * 2] != 0 || data[i * 2 + 1] != 0;
+        levels.intersection |= std::abs(crossflow * gain_) > .0005f;
     }
-    return audible;
+    return levels;
 }
 
 struct Event {
@@ -117,17 +112,56 @@ struct Event {
     ~Event() { if (handle) CloseHandle(handle); }
 };
 
+bool selectFemaleVoice(ISpVoice& voice)
+{
+    ComPtr<ISpObjectTokenCategory> category;
+    ComPtr<IEnumSpObjectTokens> voices;
+    ComPtr<ISpObjectToken> token;
+    return SUCCEEDED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&category)))
+        && SUCCEEDED(category->SetId(SPCAT_VOICES, FALSE))
+        && SUCCEEDED(category->EnumTokens(L"Gender=Female", L"Language=409", &voices))
+        && voices->Next(1, token.GetAddressOf(), nullptr) == S_OK
+        && SUCCEEDED(voice.SetVoice(token.Get()));
 }
 
-void RideAudio::update(bool playing, float distance, float speed, int district)
+ComPtr<ISpStream> openRecording(const std::wstring& path)
 {
-    distance_.store(distance, std::memory_order_relaxed);
+    ComPtr<ISpStream> stream;
+    if (path.empty() || FAILED(CoCreateInstance(CLSID_SpStream, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&stream)))
+        || FAILED(stream->BindToFile(path.c_str(), SPFM_OPEN_READONLY, nullptr, nullptr, 0))) {
+        return {};
+    }
+    return stream;
+}
+
+}
+
+void RideAudio::update(bool playing, float speed, int district, float intersectionOffset)
+{
     speed_.store(speed, std::memory_order_relaxed);
     district_.store(district, std::memory_order_relaxed);
-    playing_.store(playing, std::memory_order_release);
+    intersectionOffset_.store(intersectionOffset, std::memory_order_relaxed);
+    if (playing_.exchange(playing, std::memory_order_acq_rel) && !playing) {
+        clearAnnouncement();
+    }
     if (playing && !worker_.joinable()) {
         worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
     }
+}
+
+void RideAudio::announce(std::wstring text, std::wstring recording)
+{
+    const std::lock_guard lock(speechLock_);
+    pendingAnnouncement_ = SpeechRequest{std::move(text), std::move(recording)};
+}
+
+void RideAudio::clearAnnouncement()
+{
+    const std::lock_guard lock(speechLock_);
+    pendingAnnouncement_.reset();
+    cancelAnnouncement_ = true;
 }
 
 void RideAudio::run(std::stop_token stop)
@@ -135,6 +169,51 @@ void RideAudio::run(std::stop_token stop)
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
         return;
     }
+    ComPtr<ISpVoice> announcer;
+    ComPtr<ISpStream> recording;
+    bool femaleVoice = false;
+    bool announcementInProgress = false;
+    const auto dispatchSpeech = [&](bool playing) {
+        std::optional<SpeechRequest> pending;
+        bool cancel;
+        {
+            const std::lock_guard lock(speechLock_);
+            pending.swap(pendingAnnouncement_);
+            cancel = std::exchange(cancelAnnouncement_, false);
+        }
+        if (announcementInProgress && (cancel || !playing)) {
+            announcer->Speak(nullptr, SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+            announcementInProgress = false;
+            recording.Reset();
+        }
+        if (playing && pending) {
+            if (!announcer && SUCCEEDED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_INPROC_SERVER,
+                    IID_PPV_ARGS(&announcer)))) {
+                femaleVoice = selectFemaleVoice(*announcer.Get());
+            }
+            if (announcer) {
+                auto nextRecording = openRecording(pending->recording);
+                constexpr DWORD replace = SPF_ASYNC | SPF_PURGEBEFORESPEAK;
+                announcer->SetRate(0);
+                announcer->SetVolume(65);
+                if (nextRecording && SUCCEEDED(announcer->SpeakStream(nextRecording.Get(), replace, nullptr))) {
+                    recording = std::move(nextRecording);
+                    announcementInProgress = true;
+                } else if (femaleVoice) {
+                    announcer->SetRate(-1);
+                    announcer->SetVolume(31);
+                    announcementInProgress = SUCCEEDED(announcer->Speak(pending->text.c_str(),
+                        replace | SPF_IS_NOT_XML, nullptr));
+                    recording.Reset();
+                }
+            }
+        }
+        if (announcementInProgress && announcer->WaitUntilDone(0) == S_OK) {
+            (recording ? completedRecordings_ : completedAnnouncements_).fetch_add(1, std::memory_order_relaxed);
+            recording.Reset();
+            announcementInProgress = false;
+        }
+    };
     const auto open = [&]() {
         Event event;
         ComPtr<IMMDeviceEnumerator> endpoints;
@@ -186,12 +265,14 @@ void RideAudio::run(std::stop_token stop)
             if (!writable) continue;
             if (FAILED(sink->GetBuffer(writable, &buffer))) break;
             const bool playing = playing_.load(std::memory_order_acquire);
-            const Inputs input{playing, distance_.load(std::memory_order_relaxed),
-                speed_.load(std::memory_order_relaxed), district_.load(std::memory_order_relaxed)};
-            const bool nonzero = mix.fill(reinterpret_cast<std::int16_t*>(buffer), writable, input);
-            if (FAILED(sink->ReleaseBuffer(writable, nonzero ? 0 : AUDCLNT_BUFFERFLAGS_SILENT))) break;
-            if (nonzero) audible_.store(true, std::memory_order_relaxed);
-            quietBlocks = nonzero || playing ? 0 : quietBlocks + 1;
+            const Inputs input{playing, speed_.load(std::memory_order_relaxed), district_.load(std::memory_order_relaxed),
+                intersectionOffset_.load(std::memory_order_relaxed)};
+            const auto levels = mix.fill(reinterpret_cast<std::int16_t*>(buffer), writable, input);
+            if (FAILED(sink->ReleaseBuffer(writable, levels.audible ? 0 : AUDCLNT_BUFFERFLAGS_SILENT))) break;
+            if (levels.audible) audible_.store(true, std::memory_order_relaxed);
+            if (levels.intersection) intersectionAudible_.store(true, std::memory_order_relaxed);
+            dispatchSpeech(playing);
+            quietBlocks = levels.audible || playing ? 0 : quietBlocks + 1;
             if (quietBlocks >= 30) break;
         }
         stream->Stop();
@@ -204,9 +285,12 @@ void RideAudio::run(std::stop_token stop)
                 std::this_thread::sleep_for(60ms);
             }
         } else {
+            dispatchSpeech(false);
             std::this_thread::sleep_for(60ms);
         }
     }
+    dispatchSpeech(false);
+    announcer.Reset();
     CoUninitialize();
 }
 

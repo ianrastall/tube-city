@@ -19,21 +19,34 @@ constexpr Destination destinations[][3]{
 
 struct Theme {
     const char* name;
+    const char* spokenName;
+    const char* colorName;
     Tint tint;
 };
 
 constexpr Theme themes[]{
-    {QT_TRANSLATE_NOOP("Destination", "The Scenic Loop"), {.56f, .71f, .42f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "Central"), {.68f, .66f, .76f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Express"), {.94f, .65f, .24f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Harbor"), {.21f, .68f, .70f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Skyline"), {.58f, .58f, .89f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Gardens"), {.33f, .66f, .43f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Overpass"), {.86f, .48f, .25f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Canal"), {.28f, .48f, .80f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Market"), {.92f, .46f, .58f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Towers"), {.52f, .41f, .69f, 1}},
-    {QT_TRANSLATE_NOOP("Destination", "The Terminal"), {.90f, .91f, .88f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Scenic Loop"), QT_TRANSLATE_NOOP("Dispatch", "Scenic Loop"),
+        QT_TRANSLATE_NOOP("Dispatch", "lime"), {.65f, .88f, .21f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "Central"), QT_TRANSLATE_NOOP("Dispatch", "Central"),
+        QT_TRANSLATE_NOOP("Dispatch", "white"), {.83f, .88f, .96f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Express"), QT_TRANSLATE_NOOP("Dispatch", "Express"),
+        QT_TRANSLATE_NOOP("Dispatch", "gold"), {1.0f, .72f, .13f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Harbor"), QT_TRANSLATE_NOOP("Dispatch", "Harbor"),
+        QT_TRANSLATE_NOOP("Dispatch", "teal"), {.08f, .81f, .77f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Skyline"), QT_TRANSLATE_NOOP("Dispatch", "Skyline"),
+        QT_TRANSLATE_NOOP("Dispatch", "light blue"), {.42f, .60f, .99f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Gardens"), QT_TRANSLATE_NOOP("Dispatch", "Gardens"),
+        QT_TRANSLATE_NOOP("Dispatch", "green"), {.12f, .81f, .38f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Overpass"), QT_TRANSLATE_NOOP("Dispatch", "Overpass"),
+        QT_TRANSLATE_NOOP("Dispatch", "orange"), {.98f, .40f, .15f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Canal"), QT_TRANSLATE_NOOP("Dispatch", "Canal"),
+        QT_TRANSLATE_NOOP("Dispatch", "blue"), {.14f, .39f, .98f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Market"), QT_TRANSLATE_NOOP("Dispatch", "Market"),
+        QT_TRANSLATE_NOOP("Dispatch", "pink"), {.98f, .29f, .55f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Towers"), QT_TRANSLATE_NOOP("Dispatch", "Towers"),
+        QT_TRANSLATE_NOOP("Dispatch", "violet"), {.72f, .28f, .95f, 1}},
+    {QT_TRANSLATE_NOOP("Destination", "The Terminal"), QT_TRANSLATE_NOOP("Dispatch", "Terminal"),
+        QT_TRANSLATE_NOOP("Dispatch", "ivory"), {.90f, .91f, .88f, 1}},
 };
 
 }
@@ -51,6 +64,28 @@ const Tint& destinationTint(Destination destination)
 QString destinationName(Destination destination)
 {
     return QCoreApplication::translate("Destination", themes[static_cast<std::size_t>(destination)].name);
+}
+
+QString junctionAnnouncement(std::size_t junction)
+{
+    const auto& first = themes[static_cast<std::size_t>(destinationAt(junction, -1))];
+    const auto& second = themes[static_cast<std::size_t>(destinationAt(junction, 0))];
+    const auto& third = themes[static_cast<std::size_t>(destinationAt(junction, 1))];
+    const auto spoken = [](const char* word) { return QCoreApplication::translate("Dispatch", word); };
+    return QCoreApplication::translate("Dispatch", "%1 for %2, %3 for %4, %5 for %6.")
+        .arg(spoken(first.colorName), spoken(first.spokenName), spoken(second.colorName), spoken(second.spokenName),
+            spoken(third.colorName), spoken(third.spokenName));
+}
+
+QString districtName(int district)
+{
+    switch (district) {
+    case 0: return QCoreApplication::translate("Route", "City Center");
+    case 1: return QCoreApplication::translate("Route", "Harbor and Canal");
+    case 2: return QCoreApplication::translate("Route", "Skyline and Gardens");
+    case 3: return QCoreApplication::translate("Route", "Market and Towers");
+    default: return {};
+    }
 }
 
 }

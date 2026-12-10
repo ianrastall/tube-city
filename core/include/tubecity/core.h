@@ -69,13 +69,18 @@ typedef struct tubecity_core_ride_snapshot {
     uint32_t points_multiplier;
     uint32_t collected;
     uint32_t last_pill_kind;
+    uint32_t last_pill_index;
     uint32_t finished;
 } tubecity_core_ride_snapshot;
 
 /* Each handle belongs to one thread at a time. The caller owns snapshot storage.
    Advances 0–120 ticks at 120 Hz, with one optional signed roll command. */
 tubecity_core_ride* tubecity_core_ride_create(void);
+tubecity_core_ride* tubecity_core_ride_create_practice(uint32_t junction);
 void tubecity_core_ride_destroy(tubecity_core_ride* ride);
+int32_t tubecity_core_ride_select_lane(tubecity_core_ride* ride, int32_t lane, uint32_t snap);
+/* Adds 0.5× per signed step, clamped to 1× through 5×. */
+int32_t tubecity_core_ride_adjust_speed(tubecity_core_ride* ride, int32_t steps);
 int32_t tubecity_core_ride_step(tubecity_core_ride* ride, uint32_t ticks, int32_t lane_steps,
     tubecity_core_ride_snapshot* output);
 

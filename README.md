@@ -1,23 +1,28 @@
 # Tube City
 
-Tube City is a first-person Windows tube-riding game based on the original Unity Spark project. The 49.44 km route has four districts, eight lanes, 24 junctions and 125 pills. Each district has its own textured sky, lighting, landmarks and ambient sound.
+Tube City is a first-person Windows tube-riding game based on the original Unity Spark project. The 49.44 km route has four districts, eight lanes, 24 junctions and 25 red pills. Each district has its own textured sky, lighting, landmarks and ambient sound.
 
-Choose **Start ride** on the route map. Press **Left** or **Right** to roll one lane. Hold **2** or **3** while pressing an arrow to roll farther. **Space** pauses or resumes the ride and **F11** toggles full screen. The heading-up minimap, destination label and lane colors show which way each lane goes. Use **View > Ride sound** to mute or unmute the quiet audio. Changing tabs or leaving the app pauses the ride.
+Tube City opens at departure. Press **Space** or **Up Arrow** to start. **Up** and **Down** adjust the throttle from 1× to 5× in 0.5× steps. **Left** and **Right** roll one lane. Press a displayed number on the numpad or number row, or click the glass lane or its number, to move directly there. **Space** pauses or resumes the ride, and **F11** toggles full screen. Leaving the app pauses the ride.
 
-Green **+** adds half of base speed, blue **−** subtracts half, purple resets speed to 1× and red doubles the point multiplier. Look for five color-matched chevrons in each pickup's lane and a lane-number cue in the HUD. Higher speed also increases points per metre. The map keeps the highest score and fastest completed time as separate local records for each course. [Route and GUI design](docs/gui-plan.md) · [Sky textures](docs/sky-textures.md)
+The ride shows the destination, branch choices, heading-up minimap, and estimated time to the split. **Practice** starts 350 m before a junction, and **Next junction** advances through the approaches in practice mode. **Records** shows the best score and fastest completed time. **Audio** controls the sound and announcements, and opens the folder for custom WAVs. The female Windows voice names each branch's lane color and destination before the split. A soft whoosh marks each split and merge. [Recording script and Audacity settings](docs/announcement-recording.md)
+
+Red **⊕** pills double the points multiplier up to 16×. Look for color-matched double chevrons leading to the flat oval pills. The tube widens into a connecting chamber at each split or merge. Glass opacity rises from 30% on the open track to 60% at junctions, and the terminal is fully opaque. A lift lowers the first-person view after the ride clock stops. The game keeps the highest score and fastest completed time as separate local records for each course. [Course and controls](docs/gui-plan.md) · [Sky textures](docs/sky-textures.md)
 
 ## Install
 
-Run `TubeCitySetup.exe` on Windows 11 x64. Setup installs for the current user without administrator rights and adds **Tube City** to Start.
+Download `TubeCitySetup.exe` from the [latest GitHub release](https://github.com/ianrastall/tube-city/releases/latest) and run it on Windows 11 x64. Setup installs for the current user without administrator rights and adds **Tube City** to Start. The installer is unsigned, so Windows may show a SmartScreen prompt.
 
 The CLI is installed beside the app:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Tube City\tube-city-cli.exe" --route
 & "$env:LOCALAPPDATA\Programs\Tube City\tube-city-cli.exe" --replay
+& "$env:LOCALAPPDATA\Programs\Tube City\tube-city-cli.exe" --junction-replay
 ```
 
 ## Build
+
+The release uses MSVC 14.52 and the Windows SDK, Qt 6.12 for MSVC x64 with Qt SVG, CMake 3.28 or newer, Ninja, vcpkg, and the Rust toolchain pinned in `rust-toolchain.toml`. Packaging also requires Inno Setup 6 and the MSVC x64 redistributable. The commands below use the Titania toolchain environment. CMake fetches the pinned `titania-ui` source from GitHub.
 
 ```powershell
 . D:\titania\toolchain\Enter-Toolchain.ps1
