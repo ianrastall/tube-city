@@ -1,0 +1,3 @@
+#pragma once
+
+#define TUBECITY_PROJECT_VERSION "@PROJECT_VERSION@"
