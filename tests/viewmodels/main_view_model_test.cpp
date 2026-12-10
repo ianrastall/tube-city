@@ -20,7 +20,7 @@ TEST_CASE("main view model exposes the draft profile and wraps preview lanes")
     CHECK(viewModel.lengthMeters() == 32960);
     CHECK(viewModel.laneCount() == 8);
     CHECK(viewModel.junctions().size() == 24);
-    CHECK(viewModel.pills().size() == 104);
+    CHECK(viewModel.pills().size() == 125);
     viewModel.roll(-1);
     CHECK(viewModel.lane() == 7);
     viewModel.roll(1);
@@ -59,7 +59,7 @@ TEST_CASE("a completed ride produces independent score and time records")
     }
     REQUIRE(ride.state() == Model::State::Finished);
     CHECK(ride.frame().distance == 32910);
-    CHECK(ride.frame().collected == 4);
+    CHECK(ride.frame().collected == 1);
     CHECK(ride.records().highestScore > 0);
     CHECK(ride.records().fastestMs > 0);
     CHECK(ride.newRecords().score);
@@ -88,6 +88,11 @@ TEST_CASE("a finished ride saves both records and restores them in a new model")
     QCoreApplication::setApplicationName(QStringLiteral("Ride Records"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, storage.path());
+    QSettings previous;
+    previous.setValue(QStringLiteral("records/expanded-course-1/result"), QVariantMap{
+        {QStringLiteral("score"), 999999999}, {QStringLiteral("timeMs"), 1},
+    });
+    previous.sync();
 
     Model original(Model::Storage::Local);
     QEventLoop writeLoop;
@@ -116,6 +121,9 @@ TEST_CASE("a finished ride saves both records and restores them in a new model")
     CHECK(restored.records().highestScore == original.records().highestScore);
     CHECK(restored.records().fastestMs == original.records().fastestMs);
     CHECK(restored.records().fastestMs > 0);
+    CHECK(restored.records().highestScore < restored.previousRecords().highestScore);
+    CHECK(restored.records().fastestMs > restored.previousRecords().fastestMs);
+    CHECK(restored.previousRecords().fastestMs == 1);
 }
 
 int main(int argc, char* argv[])

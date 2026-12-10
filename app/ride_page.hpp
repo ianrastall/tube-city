@@ -52,6 +52,7 @@ private:
     QLabel* speed_ = nullptr;
     QLabel* time_ = nullptr;
     QLabel* lane_ = nullptr;
+    QLabel* district_ = nullptr;
     QLabel* junction_ = nullptr;
     QLabel* message_ = nullptr;
     QLabel* finalScore_ = nullptr;

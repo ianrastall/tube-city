@@ -17,6 +17,7 @@ public:
     ~RideViewport() override;
     void setFrame(const RideViewModel::Frame& frame);
     [[nodiscard]] QString rendererName() const;
+    [[nodiscard]] bool hasSkyTextures() const;
 
 signals:
     void renderingFailed(const QString& message);

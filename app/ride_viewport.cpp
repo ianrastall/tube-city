@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFutureWatcher>
+#include <QImage>
 #include <QPlatformSurfaceEvent>
 #include <QPromise>
 #include <QThreadPool>
@@ -32,7 +33,63 @@ using namespace DirectX;
 struct Constants {
     XMFLOAT4X4 viewProjection;
     XMFLOAT4 eyeTime, skyRight, skyUp, skyForward;
+    XMFLOAT4 sunFog, ambientWindows, keyLight, haze, skyLayers;
 };
+
+struct Atmosphere {
+    XMFLOAT4 sunFog;
+    XMFLOAT4 ambientWindows;
+    XMFLOAT4 keyLight;
+    XMFLOAT4 haze;
+};
+
+constexpr Atmosphere atmospheres[]{
+    {{-.36f, .19f, .91f, .0038f}, {.23f, .26f, .40f, .58f},
+        {.79f, .40f, .21f, 1.0f}, {.36f, .19f, .19f, 1}},
+    {{-.71f, .56f, .42f, .0060f}, {.28f, .48f, .54f, .32f},
+        {.30f, .46f, .51f, .99f}, {.24f, .38f, .40f, 1}},
+    {{.51f, .73f, .44f, .0024f}, {.32f, .49f, .63f, .10f},
+        {.85f, .76f, .56f, 1.02f}, {.45f, .59f, .78f, 1}},
+    {{-.52f, .51f, -.68f, .0043f}, {.045f, .065f, .18f, .82f},
+        {.26f, .17f, .34f, .98f}, {.053f, .053f, .12f, 1}},
+};
+
+struct SkyBlend {
+    int from, to;
+    float weight;
+};
+
+SkyBlend skyBlendAt(float distance)
+{
+    constexpr float transitionHalfWidth = 168;
+    const int upcoming = std::clamp(static_cast<int>((distance + transitionHalfWidth) / sectorLength), 0, 3);
+    const float boundary = static_cast<float>(upcoming) * sectorLength;
+    if (upcoming > 0 && distance < boundary + transitionHalfWidth) {
+        const float t = std::clamp((distance - boundary + transitionHalfWidth) / (2 * transitionHalfWidth), 0.0f, 1.0f);
+        return {upcoming - 1, upcoming, t * t * (3 - 2 * t)};
+    }
+    return {upcoming, upcoming, 0};
+}
+
+XMFLOAT4 blend(XMFLOAT4 from, XMFLOAT4 to, float weight)
+{
+    XMFLOAT4 result;
+    XMStoreFloat4(&result, XMVectorLerp(XMLoadFloat4(&from), XMLoadFloat4(&to), weight));
+    return result;
+}
+
+using SkyImages = std::array<QImage, 4>;
+
+SkyImages loadSkies()
+{
+    constexpr const char* names[]{":/sky/city-center.png", ":/sky/harbor-canal.png",
+        ":/sky/skyline-gardens.png", ":/sky/market-towers.png"};
+    SkyImages images;
+    for (size_t index = 0; index < images.size(); ++index) {
+        images[index] = QImage(QString::fromLatin1(names[index])).convertToFormat(QImage::Format_RGBA8888);
+    }
+    return images;
+}
 
 XMVECTOR xm(Vector3 v) { return XMVectorSet(v.x, v.y, v.z, 0); }
 XMFLOAT4 components(Vector3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
@@ -54,6 +111,7 @@ struct RideViewport::Graphics {
     bool resize(QSize pixels);
     bool uploadImmutable(const Mesh& mesh, Batch& batch);
     bool uploadMoving(const Mesh& mesh);
+    bool uploadSkies(const SkyImages& images);
     void requestChunk(const std::shared_ptr<const SceneRoute>& route, int index);
     int renderScene(const SceneRoute& route, const RideViewModel::Frame& frame);
     void draw(const Batch& batch);
@@ -71,6 +129,8 @@ struct RideViewport::Graphics {
     ComPtr<ID3D11DepthStencilState> noDepth, readDepth;
     ComPtr<ID3D11BlendState> alphaBlend;
     ComPtr<ID3D11Buffer> constants;
+    ComPtr<ID3D11ShaderResourceView> skyTexture;
+    ComPtr<ID3D11SamplerState> skySampler;
     Batch moving;
     UINT movingCapacity = 0;
     QSize size;
@@ -82,11 +142,18 @@ struct RideViewport::Graphics {
     int pending = -1;
     QThreadPool meshWorker;
     QFutureWatcher<SceneChunk> ready;
+    QFutureWatcher<SkyImages> skiesReady;
 };
 
 RideViewport::Graphics::Graphics(RideViewport& window)
 {
     meshWorker.setMaxThreadCount(1);
+    QObject::connect(&skiesReady, &QFutureWatcher<SkyImages>::finished, &window, [this, &window] {
+        if (!uploadSkies(skiesReady.future().takeResult())) {
+            qWarning("Tube City could not load its district sky textures.");
+        }
+        window.requestUpdate();
+    });
     QObject::connect(&ready, &QFutureWatcher<SceneChunk>::finished, &window, [this, &window] {
         const auto mesh = ready.future().takeResult();
         Chunk chunk;
@@ -163,6 +230,15 @@ bool RideViewport::Graphics::initialize(HWND hwnd)
         return false;
     }
 
+    D3D11_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    if (FAILED(device->CreateSamplerState(&sampler, &skySampler))) {
+        return false;
+    }
     D3D11_BUFFER_DESC uniform{};
     uniform.ByteWidth = sizeof(Constants);
     uniform.Usage = D3D11_USAGE_DEFAULT;
@@ -188,11 +264,47 @@ bool RideViewport::Graphics::initialize(HWND hwnd)
     channel.DestBlendAlpha = D3D11_BLEND_ZERO;
     channel.BlendOpAlpha = D3D11_BLEND_OP_ADD;
     channel.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    return SUCCEEDED(device->CreateBuffer(&uniform, nullptr, &constants))
+    const bool created = SUCCEEDED(device->CreateBuffer(&uniform, nullptr, &constants))
         && SUCCEEDED(device->CreateRasterizerState(&raster, &rasterizer))
         && SUCCEEDED(device->CreateDepthStencilState(&skyDepth, &noDepth))
         && SUCCEEDED(device->CreateDepthStencilState(&glassDepth, &readDepth))
         && SUCCEEDED(device->CreateBlendState(&blend, &alphaBlend));
+    if (created) {
+        QPromise<SkyImages> promise;
+        skiesReady.setFuture(promise.future());
+        QThreadPool::globalInstance()->start([promise = std::move(promise)]() mutable {
+            promise.start();
+            promise.addResult(loadSkies());
+            promise.finish();
+        });
+    }
+    return created;
+}
+
+bool RideViewport::Graphics::uploadSkies(const SkyImages& images)
+{
+    const auto dimensions = images.front().size();
+    if (dimensions.isEmpty() || std::ranges::any_of(images,
+            [dimensions](const QImage& image) { return image.size() != dimensions; })) {
+        return false;
+    }
+    std::array<D3D11_SUBRESOURCE_DATA, 4> pixels{};
+    for (size_t index = 0; index < pixels.size(); ++index) {
+        pixels[index].pSysMem = images[index].constBits();
+        pixels[index].SysMemPitch = static_cast<UINT>(images[index].bytesPerLine());
+    }
+    D3D11_TEXTURE2D_DESC texture{};
+    texture.Width = static_cast<UINT>(dimensions.width());
+    texture.Height = static_cast<UINT>(dimensions.height());
+    texture.MipLevels = 1;
+    texture.ArraySize = static_cast<UINT>(images.size());
+    texture.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    texture.SampleDesc.Count = 1;
+    texture.Usage = D3D11_USAGE_IMMUTABLE;
+    texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    ComPtr<ID3D11Texture2D> array;
+    return SUCCEEDED(device->CreateTexture2D(&texture, pixels.data(), &array))
+        && SUCCEEDED(device->CreateShaderResourceView(array.Get(), nullptr, &skyTexture));
 }
 
 bool RideViewport::Graphics::resize(QSize pixels)
@@ -329,9 +441,20 @@ int RideViewport::Graphics::renderScene(const SceneRoute& route, const RideViewM
     data.skyRight = components(right * (spread * aspect));
     data.skyUp = components(up * spread);
     data.skyForward = components(forward);
+    const auto sky = skyBlendAt(distance);
+    const auto& from = atmospheres[sky.from];
+    const auto& to = atmospheres[sky.to];
+    data.sunFog = blend(from.sunFog, to.sunFog, sky.weight);
+    data.ambientWindows = blend(from.ambientWindows, to.ambientWindows, sky.weight);
+    data.keyLight = blend(from.keyLight, to.keyLight, sky.weight);
+    data.haze = blend(from.haze, to.haze, sky.weight);
+    data.skyLayers = {static_cast<float>(sky.from), static_cast<float>(sky.to), sky.weight,
+        skyTexture ? (software ? 2.0f : 1.0f) : 0.0f};
     context->UpdateSubresource(constants.Get(), 0, nullptr, &data, 0, 0);
     context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
     context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
+    context->PSSetShaderResources(0, 1, skyTexture.GetAddressOf());
+    context->PSSetSamplers(0, 1, skySampler.GetAddressOf());
 
     const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(size.width()), static_cast<float>(size.height()), 0, 1};
     context->RSSetViewports(1, &viewport);
@@ -388,6 +511,11 @@ RideViewport::~RideViewport() = default;
 QString RideViewport::rendererName() const
 {
     return graphics_ ? graphics_->adapterName : QString{};
+}
+
+bool RideViewport::hasSkyTextures() const
+{
+    return graphics_ && graphics_->skyTexture.Get();
 }
 
 void RideViewport::setFrame(const RideViewModel::Frame& frame)

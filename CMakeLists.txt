@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(TubeCity VERSION 0.2.0 LANGUAGES C CXX)
+project(TubeCity VERSION 0.3.0 LANGUAGES C CXX)
 
 # titania-ui at a pinned tag from GitHub. Set FETCHCONTENT_SOURCE_DIR_TITANIA_UI in a
 # user preset to build against a working copy instead. SOURCE_SUBDIR only populates it here, so the

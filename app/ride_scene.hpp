@@ -18,7 +18,7 @@ Vector3 unit(Vector3 v);
 
 using Tint = std::array<float, 4>;
 
-enum class Surface { Metal, Facade, Light, Glass, Water, Ground };
+enum class Surface { Metal, Facade, Light, Glass, Water, Ground, CurtainWall, Brick, PillCue };
 
 struct Vertex {
     Vector3 position;

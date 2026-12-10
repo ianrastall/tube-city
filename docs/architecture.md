@@ -19,7 +19,7 @@ The GUI and CLI call the core in-process. The internal C interface transfers fix
 
 The ride uses the public Direct3D 11 and DXGI APIs inside a native `QWindow` hosted by Qt Widgets. That keeps the window, menus, HUD and map in Titania and gives the renderer direct control of the swap chain and WARP fallback. The Windows SDK compiles Shader Model 5 at build time. [Qt window containers](https://doc.qt.io/qt-6.12/qwidget.html#createWindowContainer) · [Direct3D 11 swap chains](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-devices-create-swap-chain)
 
-One worker generates each 144 m scenery and tube chunk. The viewport retains a bounded window of nearby GPU mesh buffers and draws opaque objects before the transparent tube panels. A shader generates dusk sky, window patterns, lighting, water and distance fog. Compatible hardware gets 4× multisampling. WARP renders at a reduced pixel budget. Graphics initialization failure pauses the ride and leaves the route map available.
+One worker generates each 144 m scenery and tube chunk. The viewport retains a bounded window of nearby GPU mesh buffers and draws opaque objects before the transparent tube panels. Four equirectangular PNGs decode on a worker and upload together as a texture array. The renderer blends sky and lighting as the route crosses district boundaries. Hardware rendering uses sky reflections on glass and water, and compatible hardware gets 4× multisampling. WARP uses the same skies and a reduced pixel budget. Graphics initialization failure pauses the ride and leaves the route map available. [Sky textures and prompts](sky-textures.md)
 
 ### Records
 

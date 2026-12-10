@@ -1,5 +1,26 @@
 # Handoff
 
+## 10 December 2026 · 0.3.0
+
+Each district has an embedded sky panorama, a separate lighting and fog palette, and a landmark designed for its surroundings. City Center has a sunset viaduct, Harbor and Canal has a lighthouse and docks, Skyline and Gardens has the conservatory and planted terraces, and Market and Towers has an illuminated clock tower and market awnings. The buildings have more varied profiles and façade details. The tube adds double collars, panel seams and sky reflections. The four original PNGs and their built-in ImageGen prompts are documented in [Sky textures](docs/sky-textures.md).
+
+The new layout contains 50 green pills and 25 each of blue, purple and red. Lanes are unique within each junction and at departure. Picks have a 60 m minimum gap, branch picks clear both ends by 150 m, and the departure picks clear both ends of their stretch by at least 72 m. The floor plates start 84 m before pickup and repeat the pill symbol. The current course has a separate records key, and the route map shows the previous layout's records when they exist.
+
+Both Titania presets pass all 11 checks. The Rust tests verify the exact count, spacing, lane uniqueness, branch clearance and pickup effects. The view-model tests verify that current and previous course records remain separate. The four district views were inspected on Windows. The installed app passed its smoke test without the Qt SDK on PATH and opened to the updated map from Start.
+
+### Release measurements
+
+| 10-second district sample | GeForce GTX 1660 Ti presents | CPU submission median / p95 | Peak submitted vertices |
+| --- | ---: | ---: | ---: |
+| City Center, departure | 600 | 0.165 / 0.200 ms | 251,760 |
+| Harbor and Canal | 600 | 0.174 / 0.211 ms | 251,838 |
+| Skyline and Gardens | 601 | 0.137 / 0.171 ms | 301,548 |
+| Market and Towers | 600 | 0.159 / 0.194 ms | 297,846 |
+
+All samples used a 2,504 × 1,234 viewport and one mesh worker. The Harbor sample also finished in WARP with 465 presents, a median / p95 of 0.461 / 0.672 ms and a 518,400-pixel render budget. CPU submission excludes GPU completion. Use `TubeCity.exe --district-preview <1–4> --render-check <report-path>` for the measurements and omit the report switch for a paused visual preview.
+
+The no-input `tube-city-cli --replay` printed the same result across 15 sequential runs on one simulation thread. It stopped at 32,910 m with 14,637 points, 787.465 s and one pickup. Median wall time was 12.89 ms and maximum was 27.29 ms including startup and output capture.
+
 ## 10 December 2026 · 0.2.0
 
 The expanded 32.96 km course is playable in 3D. The 120 Hz Rust simulation handles acceleration, linked lane rolls, branch commitment, 104 lane-specific pickups, scoring and the terminal stop. Score and time save separately after a completed run and reload from local settings. The Direct3D 11 viewport adds a procedural dusk skyline and clouds, window and lane lighting, transparent glass, pill symbols, water, piers, cranes and antialiasing.

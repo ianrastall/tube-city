@@ -13,7 +13,8 @@
 
 namespace {
 
-const QString recordsKey = QStringLiteral("records/expanded-course-1/result");
+const QString recordsKey = QStringLiteral("records/expanded-course-2/result");
+const QString previousRecordsKey = QStringLiteral("records/expanded-course-1/result");
 const QString scoreKey = QStringLiteral("score");
 const QString timeKey = QStringLiteral("timeMs");
 
@@ -77,10 +78,11 @@ tubecity::RideViewModel::RideViewModel(Storage storage, QObject* parent)
             const auto settings = watcher->result();
             const auto saved = readRecords(settings.value(recordsKey));
             records_.observe(saved.highestScore, saved.fastestMs);
+            previousRecords_ = readRecords(settings.value(previousRecordsKey));
             emit recordsChanged();
             watcher->deleteLater();
         });
-        watcher->setFuture(titania::readSettings({{recordsKey, QVariantMap{}}}));
+        watcher->setFuture(titania::readSettings({{recordsKey, QVariantMap{}}, {previousRecordsKey, QVariantMap{}}}));
     }
 }
 

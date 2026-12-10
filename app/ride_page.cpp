@@ -1,5 +1,6 @@
 #include "ride_page.hpp"
 #include "ride_viewport.hpp"
+#include "route_preview.hpp"
 
 #include <tubecity/main_view_model.hpp>
 
@@ -31,8 +32,8 @@ QString pillName(quint32 kind)
 {
     const auto translation = [](const char* label) { return QCoreApplication::translate("RidePage", label); };
     switch (kind) {
-    case 0: return translation("Green +");
-    case 1: return translation("Blue −");
+    case 0: return translation("Green + acceleration");
+    case 1: return translation("Blue − braking");
     case 2: return translation("Purple ↺");
     case 3: return translation("Red ×");
     default: return {};
@@ -65,11 +66,13 @@ RidePage::RidePage(const MainViewModel& route, RideViewModel& ride, QWidget* par
     speed_ = new QLabel(this);
     time_ = new QLabel(this);
     lane_ = new QLabel(this);
+    district_ = new QLabel(this);
     junction_ = new QLabel(this);
     hud->addWidget(score_, 1);
     hud->addWidget(speed_, 1);
     hud->addWidget(time_, 1);
     hud->addWidget(lane_, 1);
+    hud->addWidget(district_, 1);
     hud->addWidget(junction_, 2, Qt::AlignRight);
     layout->addLayout(hud);
 
@@ -191,17 +194,24 @@ void RidePage::updateFrame()
     updateLabel(speed_, tr("Speed %1×").arg(locale.toString(frame.speed / 28.0, 'f', 1)));
     updateLabel(time_, tr("Time %1").arg(formatRideTime(static_cast<quint64>(frame.time * 1000))));
     updateLabel(lane_, tr("Lane %1 of 8").arg(frame.lane + 1));
+    updateLabel(district_, districtName(static_cast<int>(frame.distance / sectorLength)));
     progress_->setValue(static_cast<int>(frame.distance));
 
     QString branch;
+    int nextBranch = frame.branch;
+    double splitAhead = 0;
+    double mergeAhead = 0;
     if (frame.junction < static_cast<quint32>(route_.junctions().size())) {
         const auto& junction = route_.junctions()[frame.junction];
         const auto toSplit = static_cast<int>(junction.splitMeters - frame.distance);
         if (frame.distance >= junction.splitMeters) {
             branch = frame.branch == 0 ? tr("Main tube") : (frame.branch < 0 ? tr("Left branch") : tr("Right branch"));
         } else if (toSplit < 240) {
-            const QString choice = frame.lane == 0 || frame.lane == 4 ? tr("Main tube")
-                : (frame.lane > 4 ? tr("Left branch") : tr("Right branch"));
+            nextBranch = frame.lane == 0 || frame.lane == 4 ? 0 : (frame.lane > 4 ? -1 : 1);
+            splitAhead = junction.splitMeters;
+            mergeAhead = junction.mergeMeters;
+            const QString choice = nextBranch == 0 ? tr("Main tube")
+                : (nextBranch < 0 ? tr("Left branch") : tr("Right branch"));
             branch = tr("%1 at the split in %2 m").arg(choice).arg(toSplit);
         }
     }
@@ -222,10 +232,16 @@ void RidePage::updateFrame()
         } else {
             const auto& pills = route_.pills();
             const auto next = std::ranges::find_if(pills, [&](const auto& pill) {
-                return pill.distanceMeters > frame.distance && pill.branch == frame.branch;
+                if (pill.distanceMeters <= frame.distance) {
+                    return false;
+                }
+                if (splitAhead > 0 && pill.distanceMeters >= splitAhead) {
+                    return pill.distanceMeters < mergeAhead && pill.branch == nextBranch;
+                }
+                return pill.branch == frame.branch;
             });
-            if (next != pills.end() && next->distanceMeters - frame.distance < 110) {
-                updateLabel(message_, tr("%1 pill · Lane %2 · %3 m ahead")
+            if (next != pills.end() && next->distanceMeters - frame.distance < 190) {
+                updateLabel(message_, tr("%1 · Lane %2 · %3 m ahead")
                     .arg(pillName(static_cast<quint32>(next->kind))).arg(next->lane + 1)
                     .arg(static_cast<int>(next->distanceMeters - frame.distance)));
             } else {
@@ -284,16 +300,20 @@ void RidePage::startRenderCheck(const QString& reportPath)
         QList<double> cpu;
         int maxVertices = 0;
     };
+    const double startTime = ride_.frame().time;
+    const double startDistance = ride_.frame().distance;
     auto samples = std::make_shared<Samples>();
-    connect(viewport_, &RideViewport::framePresented, this, [this, samples](double cpuMs, int vertices) {
-        if (ride_.frame().time >= 1 && ride_.frame().time < 11) {
+    connect(viewport_, &RideViewport::framePresented, this, [this, samples, startTime](double cpuMs, int vertices) {
+        const auto elapsed = ride_.frame().time - startTime;
+        if (elapsed >= 1 && elapsed < 11 && viewport_->hasSkyTextures()) {
             samples->cpu.append(cpuMs);
             samples->maxVertices = std::max(samples->maxVertices, vertices);
         }
     });
     connect(viewport_, &RideViewport::renderingFailed, this, [](const QString&) { QCoreApplication::exit(1); });
-    QTimer::singleShot(11500, this, [this, reportPath, samples] {
-        if (samples->cpu.isEmpty() || ride_.frame().distance < 230 || ride_.frame().collected < 2) {
+    QTimer::singleShot(11500, this, [this, reportPath, samples, startDistance] {
+        if (samples->cpu.isEmpty() || ride_.frame().distance < startDistance + 150
+            || (startDistance < 30 && ride_.frame().collected == 0)) {
             QCoreApplication::exit(1);
             return;
         }
@@ -312,7 +332,7 @@ void RidePage::startRenderCheck(const QString& reportPath)
             << "Submit median/p95 CPU ms: " << samples->cpu[count / 2] << " / "
             << samples->cpu[(count * 95 - 1) / 100] << '\n'
             << "Peak submitted vertices: " << samples->maxVertices << '\n'
-            << "Distance: " << ride_.frame().distance << " m; collected: " << ride_.frame().collected
+            << "Distance: " << startDistance << "–" << ride_.frame().distance << " m; collected: " << ride_.frame().collected
             << "; score: " << static_cast<quint64>(ride_.frame().score) << '\n';
         out.flush();
         QCoreApplication::exit(file.error() == QFileDevice::NoError ? 0 : 1);

@@ -26,3 +26,9 @@ titania_add_app(app
 target_include_directories(app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(app PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(app PRIVATE viewmodels titania::settings d3d11 dxgi)
+
+set(skyDir "${CMAKE_CURRENT_SOURCE_DIR}/resources/sky")
+qt_add_resources(app "district_skies" PREFIX "/sky" BASE "${skyDir}" BIG_RESOURCES
+    FILES "${skyDir}/city-center.png" "${skyDir}/harbor-canal.png"
+        "${skyDir}/skyline-gardens.png" "${skyDir}/market-towers.png"
+    OPTIONS --no-compress)

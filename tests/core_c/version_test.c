@@ -33,6 +33,6 @@ int main(void)
     CHECK(tubecity_get_route_info(&route) == TUBECITY_OK && tubecity_last_error()[0] == '\0');
     CHECK(route.length_m == 32960 && route.departure_m == 24);
     CHECK(route.terminal_m == 32830 && route.stop_m == 32910);
-    CHECK(route.lane_count == 8 && route.junction_count == 24 && route.pill_count == 104);
+    CHECK(route.lane_count == 8 && route.junction_count == 24 && route.pill_count == 125);
     return 0;
 }

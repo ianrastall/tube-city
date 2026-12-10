@@ -126,12 +126,19 @@ void tubecity::ui::MainWindow::buildPreview()
     mapHeader->addStretch();
     auto* records = new QLabel(mapPage);
     mapHeader->addWidget(records);
-    const auto showRecords = [this, records] {
+    auto* previousRecords = new QLabel(mapPage);
+    const auto showRecords = [this, records, previousRecords] {
         const auto& times = ride_.records();
         const QString missing = QStringLiteral("—");
         records->setText(tr("Highest score %1   ·   Fastest time %2")
             .arg(times.fastestMs ? QLocale().toString(times.highestScore) : missing,
                 times.fastestMs ? formatRideTime(times.fastestMs, true) : missing));
+        const auto& previous = ride_.previousRecords();
+        previousRecords->setVisible(previous.fastestMs != 0);
+        if (previous.fastestMs) {
+            previousRecords->setText(tr("Previous pill layout · Highest score %1 · Fastest time %2")
+                .arg(QLocale().toString(previous.highestScore), formatRideTime(previous.fastestMs, true)));
+        }
     };
     showRecords();
     connect(&ride_, &RideViewModel::recordsChanged, this, showRecords);
@@ -141,6 +148,7 @@ void tubecity::ui::MainWindow::buildPreview()
     connect(start, &QPushButton::clicked, startRide_, &QAction::trigger);
     mapHeader->addWidget(start);
     mapLayout->addLayout(mapHeader);
+    mapLayout->addWidget(previousRecords);
 
     auto* legend = new QLabel(tr("Green +  Speed +50%     Blue −  Speed −50%     Purple ↺  Speed to 1×     Red ×  Double points rate"), mapPage);
     legend->setWordWrap(true);
@@ -291,11 +299,22 @@ void tubecity::ui::MainWindow::startRide()
     }
 }
 
-void tubecity::ui::MainWindow::startRenderCheck(const QString& reportPath)
+void tubecity::ui::MainWindow::startRenderCheck(const QString& reportPath, int district)
 {
     renderCheck_ = true;
     startRide();
-    ridePage_->startRenderCheck(reportPath);
+    if (district > 0 || reportPath.isEmpty()) {
+        const double target = district == 0 ? 55.0 : (viewModel_.lengthMeters() / 4.0) * district + 177;
+        while (ride_.state() == RideViewModel::State::Running && ride_.frame().distance < target) {
+            ride_.advance(120);
+        }
+    }
+    if (reportPath.isEmpty()) {
+        setWindowTitle(tr("Tube City - %1").arg(districtName(district)));
+        ride_.pause();
+    } else {
+        ridePage_->startRenderCheck(reportPath);
+    }
 }
 
 void tubecity::ui::MainWindow::roll(int direction)

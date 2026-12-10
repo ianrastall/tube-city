@@ -30,17 +30,26 @@ int main(int argc, char* argv[])
         QStringLiteral("report"));
     renderCheck.setFlags(QCommandLineOption::HiddenFromHelp);
     arguments.addOption(renderCheck);
+    QCommandLineOption districtPreview(QStringLiteral("district-preview"),
+        QStringLiteral("Open a temporary ride in district 1–4."), QStringLiteral("district"), QStringLiteral("1"));
+    districtPreview.setFlags(QCommandLineOption::HiddenFromHelp);
+    arguments.addOption(districtPreview);
     arguments.process(app);
 
+    bool validDistrict = false;
+    const int district = arguments.value(districtPreview).toInt(&validDistrict);
+    if (!validDistrict || district < 1 || district > 4) {
+        return 2;
+    }
     tubecity::MainViewModel viewModel;
-    const auto storage = arguments.isSet(smokeTest) || arguments.isSet(renderCheck)
+    const auto storage = arguments.isSet(smokeTest) || arguments.isSet(renderCheck) || arguments.isSet(districtPreview)
         ? tubecity::RideViewModel::Storage::Memory : tubecity::RideViewModel::Storage::Local;
     tubecity::ui::MainWindow window(viewModel, storage);
     window.show();
     if (arguments.isSet(smokeTest)) {
         QTimer::singleShot(0, &app, [&] { app.exit(window.smokeTest() ? 0 : 1); });
-    } else if (arguments.isSet(renderCheck)) {
-        QTimer::singleShot(0, &app, [&] { window.startRenderCheck(arguments.value(renderCheck)); });
+    } else if (arguments.isSet(renderCheck) || arguments.isSet(districtPreview)) {
+        QTimer::singleShot(0, &app, [&] { window.startRenderCheck(arguments.value(renderCheck), district - 1); });
     }
     return app.exec();
 }

@@ -31,8 +31,9 @@ int main(int argc, char* argv[])
                 break;
             }
             if (frame->finished) {
-                std::println("Finished at {:.0f} m, score {}, time {:.3f} s, {} pills",
-                    frame->distance_m, static_cast<uint64_t>(frame->score), frame->elapsed_s, frame->collected);
+                std::println("Finished at {:.0f} m, score {}, time {:.3f} s, {} {}",
+                    frame->distance_m, static_cast<uint64_t>(frame->score), frame->elapsed_s, frame->collected,
+                    frame->collected == 1 ? "pill" : "pills");
                 return 0;
             }
         }

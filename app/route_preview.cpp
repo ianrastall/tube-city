@@ -2,6 +2,7 @@
 
 #include <tubecity/main_view_model.hpp>
 
+#include <QCoreApplication>
 #include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
@@ -11,6 +12,17 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+
+QString tubecity::ui::districtName(int district)
+{
+    switch (district) {
+    case 0: return QCoreApplication::translate("Route", "City Center");
+    case 1: return QCoreApplication::translate("Route", "Harbor and Canal");
+    case 2: return QCoreApplication::translate("Route", "Skyline and Gardens");
+    case 3: return QCoreApplication::translate("Route", "Market and Towers");
+    default: return {};
+    }
+}
 
 tubecity::ui::RoutePreview::RoutePreview(MainViewModel& viewModel, QWidget* parent)
     : QWidget(parent)
@@ -86,8 +98,8 @@ PillStyle pillStyle(Pill kind)
 {
     // These colors encode gameplay items on the map.
     switch (kind) {
-    case Pill::Faster: return {qRgb(62, 200, 117), "+"};
-    case Pill::Slower: return {qRgb(95, 165, 255), "−"};
+    case Pill::Faster: return {qRgb(175, 235, 49), "+"};
+    case Pill::Slower: return {qRgb(70, 132, 255), "−"};
     case Pill::Reset: return {qRgb(190, 140, 251), "↺"};
     case Pill::Points: return {qRgb(255, 113, 121), "×"};
     }
@@ -115,8 +127,6 @@ void tubecity::ui::RouteMap::paintEvent(QPaintEvent* event)
     }
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const std::array names{tr("City Center"), tr("Harbor and Canal"),
-        tr("Skyline and Gardens"), tr("Market and Towers")};
     const qreal margin = 16;
     const qreal end = width() - margin;
     const quint32 sectorLength = viewModel_.lengthMeters() / sectorCount;
@@ -137,7 +147,7 @@ void tubecity::ui::RouteMap::paintEvent(QPaintEvent* event)
         painter.setPen(theme.color(QPalette::Text));
         painter.setFont(markerFont);
         const QRectF heading(margin, top + 8, width() - margin * 2, 24);
-        painter.drawText(heading, Qt::AlignLeft | Qt::AlignVCenter, names[sector]);
+        painter.drawText(heading, Qt::AlignLeft | Qt::AlignVCenter, districtName(sector));
         painter.setFont(font());
         painter.setPen(theme.color(QPalette::PlaceholderText));
         const QLocale locale;
@@ -170,8 +180,8 @@ void tubecity::ui::RouteMap::paintEvent(QPaintEvent* event)
                 continue;
             }
             // Stagger the departure pills above and below the main line to make the close spacing readable.
-            const qreal level = pill.branch == 0 ? (pill.lane == 7 ? 16.0 : pill.lane == 1 ? -17.0 : 0.0)
-                : pill.branch * 23.0;
+            constexpr std::array departureHeights{0.0, -15.0, 15.0, -33.0, 0.0, -15.0, 28.0, 15.0};
+            const qreal level = pill.branch == 0 ? departureHeights[pill.lane] : pill.branch * 23.0;
             const QPointF point(x(pill.distanceMeters), y + level);
             const auto style = pillStyle(pill.kind);
             painter.setPen(Qt::NoPen);

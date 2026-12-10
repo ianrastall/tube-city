@@ -5,7 +5,15 @@ cbuffer Camera : register(b0)
     float4 skyRight;
     float4 skyUp;
     float4 skyForward;
+    float4 sunFog;
+    float4 ambientWindows;
+    float4 keyLight;
+    float4 districtHaze;
+    float4 skyLayers;
 };
+
+Texture2DArray<float4> districtSkies : register(t0);
+SamplerState skySampler : register(s0);
 
 struct SceneInput
 {
@@ -32,9 +40,6 @@ struct SkyPixel
     float2 screenRay : TEXCOORD0;
 };
 
-static const float3 sun = float3(-0.61, 0.16, 0.78);
-static const float3 horizon = float3(0.41, 0.24, 0.24);
-
 float randomCell(float2 cell)
 {
     return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
@@ -54,20 +59,32 @@ float3 display(float3 radiance)
     return sqrt(saturate(radiance));
 }
 
+float3 sampleSkyLayer(float2 uv, float layer)
+{
+    float3 color = districtSkies.SampleLevel(skySampler, float3(uv, layer), 0).rgb;
+    float seam = min(uv.x, 1 - uv.x);
+    if (seam < .038)
+    {
+        float3 mirror = districtSkies.SampleLevel(skySampler, float3(1 - uv.x, uv.y, layer), 0).rgb;
+        color = lerp(color, mirror, .5 * (1 - smoothstep(0, .038, seam)));
+    }
+    return color;
+}
+
 float3 sky(float3 ray)
 {
-    float elevation = max(0, ray.y);
-    float sunward = saturate(dot(ray, sun));
-    float3 high = float3(0.024, 0.069, 0.142);
-    float3 low = lerp(float3(0.24, 0.24, 0.32), horizon, pow(sunward, 5));
-    float3 light = lerp(low, high, saturate(pow(elevation, .57) * 1.55));
-    light += float3(0.53, 0.20, 0.072) * pow(sunward, 44);
-    light += float3(0.80, 0.42, 0.17) * smoothstep(.9991, .9993, sunward);
-    float2 layer = ray.xz / max(.065, ray.y + .12) * float2(3.9, 8.5);
-    float veil = smoothstep(.47, .72, noise(layer) * .68 + .32 * noise(layer * 2.9));
-    light += lerp(float3(.032, .032, .052), float3(.17, .093, .062), sunward)
-        * veil * smoothstep(.015, .17, elevation) * (1 - smoothstep(.28, .66, elevation));
-    return light;
+    if (skyLayers.w == 0)
+    {
+        return lerp(districtHaze.rgb, ambientWindows.rgb * .29, sqrt(saturate(ray.y)));
+    }
+    float2 uv = float2(frac(atan2(ray.x, ray.z) * .15915494 + .5),
+        saturate(.55 - asin(clamp(ray.y, -.9999, .9999)) * .31830989));
+    float3 color = sampleSkyLayer(uv, skyLayers.x);
+    if (skyLayers.z > .001)
+    {
+        color = lerp(color, sampleSkyLayer(uv, skyLayers.y), skyLayers.z);
+    }
+    return color * keyLight.w;
 }
 
 SkyPixel skyVS(uint vertex : SV_VertexID)
@@ -103,31 +120,40 @@ float4 scenePS(ScenePixel input) : SV_Target
     float distanceToEye = length(direction);
     float3 ray = direction / max(distanceToEye, .001);
     float3 normal = normalize(input.normal);
+    float3 sun = normalize(sunFog.xyz);
     float3 paint = input.color.rgb;
     float sunLit = saturate(dot(normal, sun));
     float skyLit = saturate(normal.y * .5 + .5);
-    float3 incident = float3(.10, .145, .22) + skyLit * float3(.16, .21, .28)
-        + sunLit * float3(.64, .43, .30);
+    float3 incident = ambientWindows.rgb * (.63 + .54 * skyLit) + sunLit * keyLight.rgb;
     float specular = pow(saturate(dot(normal, normalize(sun - ray))), 22);
-    float3 light = paint * incident + specular * float3(.18, .14, .12);
+    float3 light = paint * incident + specular * keyLight.rgb * .21;
     float alpha = 1;
-    if (input.surface == 1)
+    if (input.surface == 1 || input.surface == 6 || input.surface == 7)
     {
-        float2 grid = input.uv / float2(2.38, 3.45);
+        bool curtain = input.surface == 6;
+        bool brick = input.surface == 7;
+        float2 grid = input.uv / (curtain ? float2(1.58, 3.65) : (brick ? float2(2.75, 3.25) : float2(2.38, 3.45)));
         float2 cell = floor(grid);
-        float2 facadeSeed = floor((input.world.xz - input.uv.x * normal.zx) * .07);
+        float2 facadeSeed = floor(float2(dot(input.world.xz, normal.xz),
+            dot(input.world.xz, float2(-normal.z, normal.x)) - input.uv.x) * .11 + .015);
         float2 window = abs(frac(grid) - .5);
         float2 edge = max(fwidth(grid), .002);
-        float2 opening = 1 - smoothstep(float2(.34, .28) - edge, float2(.34, .28) + edge, window);
+        float2 pane = curtain ? float2(.455, .425) : float2(.34, .28);
+        float2 opening = 1 - smoothstep(pane - edge, pane + edge, window);
         float mullion = smoothstep(.018, .018 + edge.x, window.x);
         float mask = opening.x * opening.y * mullion;
-        float lit = step(.48, randomCell(cell + facadeSeed * 7));
+        float lit = step(1 - ambientWindows.w, randomCell(cell + facadeSeed * 7));
         float shade = noise(cell * .28 + facadeSeed);
         float band = smoothstep(.46, .49, window.y);
+        float sill = smoothstep(.026, .045, abs(window.y - pane.y - .035));
         float room = randomCell(cell + float2(5, 23) + facadeSeed * 11);
-        float3 roomLight = lerp(float3(.72, .32, .115), float3(.49, .66, .79), step(.84, room));
-        float3 glass = paint * float3(.16, .28, .46) + (shade * .045) + lit * roomLight * (.65 + .35 * room);
-        light = lerp(light * (1 - .20 * band), glass, mask * (1 - smoothstep(.35, 1.25, max(edge.x, edge.y))));
+        float blinds = lerp(1, .38 + .62 * smoothstep(.09, .20, frac(grid.y)), step(.58, room));
+        float3 roomLight = lerp(float3(.82, .42, .17), float3(.38, .66, .88), step(.79, room));
+        float3 reflected = lerp(districtHaze.rgb, ambientWindows.rgb, skyLit) * (.30 + .24 * shade);
+        float3 glass = paint * .16 + reflected + lit * roomLight * (.55 + .40 * room) * blinds;
+        float mortar = smoothstep(.44, .5, abs(frac(input.uv.y * 2.4) - .5));
+        light *= (.84 + .28 * shade) * (.65 + .35 * sill) * (1 - .23 * band - (brick ? .14 * mortar : 0));
+        light = lerp(light, glass, mask * (1 - smoothstep(.35, 1.25, max(edge.x, edge.y))));
     }
     else if (input.surface == 2)
     {
@@ -135,18 +161,32 @@ float4 scenePS(ScenePixel input) : SV_Target
     }
     else if (input.surface == 3)
     {
-        float grazing = pow(saturate(1 - abs(dot(normal, ray))), 3.7);
-        float reflectSun = pow(saturate(dot(reflect(ray, normal), sun)), 21);
-        light = paint * .23 + reflectSun * float3(.58, .32, .13);
-        alpha = input.color.a * (.19 + 1.03 * grazing + reflectSun * 1.5);
+        float grazing = pow(saturate(1 - abs(dot(normal, ray))), 3.2);
+        float3 reflected = normalize(reflect(ray, normal));
+        float glint = pow(saturate(dot(reflected, sun)), 32);
+        float2 panel = abs(input.uv - .5);
+        float seam = smoothstep(.471, .496, max(panel.x, panel.y));
+        float edgeGlint = smoothstep(.448, .47, panel.y) * (1 - smoothstep(.48, .495, panel.y));
+        float reflectionFade = (1 - smoothstep(135, 330, distanceToEye)) * grazing;
+        light = paint * (.23 + .25 * seam) + keyLight.rgb * (.52 * glint + .19 * edgeGlint);
+        if (reflectionFade > .06 && skyLayers.w < 1.5)
+        {
+            light += sky(reflected) * reflectionFade * .57;
+        }
+        alpha = input.color.a * (.18 + 1.13 * grazing + .82 * seam + 1.45 * glint);
         alpha *= 1 - smoothstep(170, 410, distanceToEye);
     }
     else if (input.surface == 4)
     {
         float wave = sin(input.world.x * .24 + input.world.z * .13 + eyeTime.w * .73)
             * sin(input.world.z * .67 - eyeTime.w * .93);
-        float glint = pow(saturate(dot(reflect(ray, normalize(float3(wave * .075, 1, wave * .12))), sun)), 15);
-        light = light * (.55 + .1 * wave) + glint * float3(.42, .27, .15);
+        float ripples = sin(input.world.z * .88 + sin(input.world.x * .27) + eyeTime.w * .8);
+        float3 reflection = reflect(ray, normalize(float3(wave * .045, 1, ripples * .037)));
+        float glint = pow(saturate(dot(reflection, sun)), 21);
+        float fresnel = pow(saturate(1 - abs(ray.y)), 3);
+        float3 reflectionColor = skyLayers.w < 1.5 ? sky(reflection) : districtHaze.rgb;
+        light = light * (.35 + .12 * wave) + glint * keyLight.rgb * .34
+            + reflectionColor * (.19 + .43 * fresnel);
     }
     else if (input.surface == 5)
     {
@@ -154,7 +194,15 @@ float4 scenePS(ScenePixel input) : SV_Target
         float road = smoothstep(.43, .49, max(block.x, block.y));
         light *= .75 + noise(input.world.xz / 12.0) * .33 - road * .29;
     }
-    float fog = 1 - exp(-max(distanceToEye - 15, 0) * .0041);
-    float3 haze = lerp(float3(.19, .19, .24), horizon, pow(saturate(dot(ray, sun)), 4)) * .82;
+    else if (input.surface == 8)
+    {
+        light = paint * 1.28;
+    }
+    float fog = 1 - exp(-max(distanceToEye - 15, 0) * sunFog.w);
+    if (input.surface == 8)
+    {
+        fog *= .30;
+    }
+    float3 haze = districtHaze.rgb * (.77 + .23 * pow(saturate(dot(ray, sun)), 4));
     return float4(display(lerp(light, haze, fog)), alpha);
 }

@@ -19,16 +19,15 @@ const SECTOR_EXITS: [[u32; 6]; SECTORS] = [
 ];
 const JUNCTIONS_PER_SECTOR: usize = SECTOR_ENTRANCES[0].len();
 const JUNCTIONS: usize = SECTORS * JUNCTIONS_PER_SECTOR;
-const STARTER_PILLS: [(u32, i32, u32); 8] = [
-    (72, 0, 0),
-    (133, 0, 3),
-    (184, 1, 0),
-    (228, 1, 1),
-    (268, 7, 2),
-    (310, 7, 3),
-    (351, 0, 0),
-    (388, 0, 3),
+const STARTER_PILLS: [(u32, i32, u32); 5] = [
+    (96, 0, 0),
+    (156, 1, 3),
+    (216, 2, 1),
+    (276, 3, 0),
+    (336, 6, 2),
 ];
+const BRANCH_PILLS: [u32; 5] = [0, 1, 0, 2, 3];
+const JUNCTION_CLEARANCE: u32 = 150;
 const OK: i32 = 0;
 const INVALID_ARGUMENT: i32 = 1;
 const INTERNAL_ERROR: i32 = 2;
@@ -64,7 +63,7 @@ const ROUTE: Route = Route {
     terminal_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + 8110,
     stop_m: SECTOR_LENGTH * (SECTORS as u32 - 1) + 8190,
     lane_count: LANE_COUNT,
-    pill_count: (JUNCTIONS * 4 + STARTER_PILLS.len()) as u32,
+    pill_count: (JUNCTIONS * BRANCH_PILLS.len() + STARTER_PILLS.len()) as u32,
     junctions_m: sector_distances(SECTOR_ENTRANCES),
     merges_m: sector_distances(SECTOR_EXITS),
 };
@@ -120,27 +119,29 @@ fn pill_at(index: u32) -> Option<Pill> {
             kind,
         });
     }
-    let index = index - STARTER_PILLS.len() as u32;
-    let junction = (index / 4) as usize;
+    let index = index as usize - STARTER_PILLS.len();
+    let junction = index / BRANCH_PILLS.len();
     let entry = *ROUTE.junctions_m.get(junction)?;
     let span = ROUTE.merges_m[junction] - entry;
-    let marker = index % 4;
-    let later = marker >= 2;
-    let branch = if marker.is_multiple_of(2) { -1 } else { 1 };
-    let offset = if later { span * 2 / 3 } else { span / 3 };
-    // The same side has both pills within one roll of its entry lanes. Rotating the
-    // four effects makes successive junctions favor different routes.
-    let lane = match (branch, later) {
-        (-1, false) => 7,
-        (-1, true) => 6,
-        (1, false) => 1,
-        _ => 2,
+    let marker = index % BRANCH_PILLS.len();
+    let branch = if (marker + junction).is_multiple_of(2) {
+        -1
+    } else {
+        1
     };
+    let lane_offset = ((marker / 2 + junction) % 3) as i32;
+    let lane = if branch < 0 {
+        7 - lane_offset
+    } else {
+        1 + lane_offset
+    };
+    let safe_span = span - 2 * JUNCTION_CLEARANCE;
+    let offset = JUNCTION_CLEARANCE + safe_span * marker as u32 / (BRANCH_PILLS.len() - 1) as u32;
     Some(Pill {
         distance_m: entry + offset,
         branch,
         lane,
-        kind: (marker + junction as u32) % 4,
+        kind: BRANCH_PILLS[(marker + junction) % BRANCH_PILLS.len()],
     })
 }
 
@@ -232,27 +233,45 @@ mod tests {
     }
 
     #[test]
-    fn pills_are_on_branches_and_all_effects_are_present() {
-        let mut pill = Pill {
-            distance_m: 0,
-            branch: 0,
-            lane: 0,
-            kind: 0,
-        };
+    fn pills_keep_clear_of_entries_exits_and_each_other() {
         let mut counts = [0; 4];
-        for index in STARTER_PILLS.len() as u32..ROUTE.pill_count {
+        let mut previous_distance = ROUTE.start_m;
+        let mut lane_last_distance = [0u32; 8];
+        let mut lanes_in_section = [false; 8];
+        for index in 0..ROUTE.pill_count {
+            let mut pill = pill_at(index).unwrap();
             assert_eq!(unsafe { tubecity_core_get_pill(index, &mut pill) }, OK);
-            let junction = (index as usize - STARTER_PILLS.len()) / 4;
-            assert!(
-                (ROUTE.junctions_m[junction]..ROUTE.merges_m[junction]).contains(&pill.distance_m)
-            );
+            assert!(pill.distance_m - previous_distance >= 60);
+            previous_distance = pill.distance_m;
+            let last_lane_pill = &mut lane_last_distance[pill.lane as usize];
+            assert!(*last_lane_pill == 0 || pill.distance_m - *last_lane_pill >= 150);
+            *last_lane_pill = pill.distance_m;
+            if index >= STARTER_PILLS.len() as u32
+                && (index as usize - STARTER_PILLS.len()).is_multiple_of(BRANCH_PILLS.len())
+            {
+                lanes_in_section = [false; 8];
+            }
+            assert!(!lanes_in_section[pill.lane as usize]);
+            lanes_in_section[pill.lane as usize] = true;
+            if (index as usize) < STARTER_PILLS.len() {
+                assert_eq!(pill.branch, 0);
+                assert!(
+                    (ROUTE.start_m + 72..=ROUTE.junctions_m[0] - 72).contains(&pill.distance_m)
+                );
+            } else {
+                let junction = (index as usize - STARTER_PILLS.len()) / BRANCH_PILLS.len();
+                assert!(
+                    (ROUTE.junctions_m[junction] + JUNCTION_CLEARANCE
+                        ..=ROUTE.merges_m[junction] - JUNCTION_CLEARANCE)
+                        .contains(&pill.distance_m)
+                );
+                assert!(matches!((pill.branch, pill.lane), (-1, 5..=7) | (1, 1..=3)));
+            }
             counts[pill.kind as usize] += 1;
         }
-        assert_eq!(counts, [24; 4]);
-        assert_eq!(
-            unsafe { tubecity_core_get_pill(ROUTE.pill_count, &mut pill) },
-            INVALID_ARGUMENT
-        );
+        assert!(ROUTE.terminal_m - previous_distance >= JUNCTION_CLEARANCE);
+        assert_eq!(counts, [50, 25, 25, 25]);
+        assert!(pill_at(ROUTE.pill_count).is_none());
     }
 
     #[test]

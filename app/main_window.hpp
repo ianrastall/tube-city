@@ -26,7 +26,7 @@ class MainWindow final : public QMainWindow {
 
 public:
     explicit MainWindow(MainViewModel& viewModel, RideViewModel::Storage storage, QWidget* parent = nullptr);
-    void startRenderCheck(const QString& reportPath);
+    void startRenderCheck(const QString& reportPath, int district);
 
     // Exercises preview commands and settings in the offscreen app.smoke test.
     [[nodiscard]] bool smokeTest();

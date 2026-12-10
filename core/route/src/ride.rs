@@ -212,24 +212,28 @@ mod tests {
     #[test]
     fn collects_each_effect_on_the_correct_lane() {
         let mut ride = Ride::new();
-        advance_to(&mut ride, 74.0);
+        advance_to(&mut ride, 99.0);
         assert_eq!(ride.frame.target_speed, 1.5);
-        advance_to(&mut ride, 136.0);
-        assert_eq!(ride.frame.points_multiplier, 2);
         ride.roll(1);
-        advance_to(&mut ride, 187.0);
-        assert_eq!(ride.frame.target_speed, 2.0);
-        advance_to(&mut ride, 232.0);
+        advance_to(&mut ride, 159.0);
+        assert_eq!(ride.frame.points_multiplier, 2);
         assert_eq!(ride.frame.target_speed, 1.5);
-        ride.roll(-2);
-        advance_to(&mut ride, 272.0);
-        assert_eq!(ride.frame.lane, 7);
+        ride.roll(1);
+        advance_to(&mut ride, 219.0);
+        assert_eq!(ride.frame.target_speed, 1.0);
+        ride.roll(1);
+        advance_to(&mut ride, 279.0);
+        assert_eq!(ride.frame.target_speed, 1.5);
+        ride.roll(3);
+        advance_to(&mut ride, 339.0);
+        assert_eq!(ride.frame.lane, 6);
         assert_eq!(ride.frame.target_speed, 1.0);
         assert_eq!(ride.frame.points_multiplier, 2);
+        ride.roll(1);
         advance_to(&mut ride, 423.0);
         assert_eq!(ride.frame.branch, -1);
         let before = ride.frame.collected;
-        advance_to(&mut ride, 765.0);
+        advance_to(&mut ride, 572.0);
         assert_eq!(ride.frame.collected, before + 1);
         advance_to(&mut ride, 1441.0);
         assert_eq!(ride.frame.branch, 0);
