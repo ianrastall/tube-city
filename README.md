@@ -1,3 +1,5 @@
+> **Harbor Line for Godot** is in [godot](godot/README.md). Use that directory for the 3.6 km loop, Windows packages and build instructions. The rest of this document covers the original Titania edition.
+
 # Tube City
 
 Tube City is a first-person Windows tube-riding game based on the original Unity Spark project. The 49.44 km route has four districts, eight lanes, 24 junctions and 25 red pills. Each district has its own textured sky, lighting, landmarks and ambient sound.

@@ -155,3 +155,6 @@ Both Titania presets pass the 10 CTest entries. The unsigned per-user installer 
 ## Performance
 
 The Release `tube-city-cli --route` command reported the 32,960 m, eight-lane, 24-junction, 96-pill profile. On the development PC, 15 sequential launches after one warm-up had a 10.17 ms median and a 19.36 ms maximum, including process launch and stdout capture. The CLI uses no worker threads, and every run printed identical output. Mesh generation, simulation and frame pacing are future benchmarks.
+## Harbor Line 0.1.0 for Godot
+
+The Windows installer and portable ZIP contain the same embedded x64 game. Setup, silent uninstall and both packaged executables passed a local smoke test. The headless suite covers 15 direct rides, all nine combinations of loop entrance and exit, repeated laps, motor pitch, pause, restart and course selection. Run the suite in the godot directory using the instructions there.
