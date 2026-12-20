@@ -1,4 +1,4 @@
-Tube City - Grand Tour 0.3.0
+Tube City - Grand Tour 0.4.0
 Windows x64 / Godot 4.8
 
 Run TubeCityGrandTour.exe. Press Space to start the countdown, pause or resume.
@@ -9,18 +9,26 @@ Left and Right roll one lane. Hold 2 or 3 with an arrow to roll farther.
 R returns to departure. Tab switches courses there. F11 toggles full screen.
 
 Grand Tour
-Race 8.24 km through Harbor, Foundry, Glacier and Aurora. Tab at the grid
-cycles through Grand Tour, Harbor Sprint and Classic. Both short courses
-run 1.57 km. Classic skips the loop. Each course saves your best time.
+Race 49.44 km across six legs to Harbor Terminal. Each leg begins with
+three entrances to one 3.6 km roundabout, then six forks. At a loop sign,
+lane 1 joins from the main line and lane 7 exits from the loop.
+Lane 0 always follows the current tube. The clock runs on extra laps.
+
+Leg       Loop junctions     Forks
+Harbor    J1-J3              J4-J9
+Delta     J10-J12            J13-J18
+Magma     J19-J21            J22-J27
+Reef      J28-J30            J31-J36
+Summit    J37-J39            J40-J45
+Metro     J46-J48            J49-J54
 
 Gold adds 0.8x speed for three seconds, even at the usual 3x limit.
-The lane display previews the next pickup on your stretch. In the new
-districts, each alternate branch offers two gold boosts. All six branches
-rejoin the main line. Lane 0 stays on the main line at every fork.
+The lane display previews the next pickup on your stretch. Each bypass
+after a roundabout offers two gold boosts and rejoins the main line.
 
-J4  Forge     5-6        J5  Lift      2-3
-J6  Falls     6-7        J7  Frost     3-4
-J8  Prism     1-2        J9  Express   5-6
+Tab at the grid cycles through Grand Tour, City Dash (the previous
+8.24 km course), Harbor Sprint and Classic. Both short courses run
+1.57 km. Classic skips the loop. Each course saves your best time.
 
 Harbor roundabout
 At Gardens, Skyline or Docks, roll into lane 1 on Harbor to join the

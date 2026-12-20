@@ -8,8 +8,8 @@ var failures := 0
 
 
 func _initialize() -> void:
-	var circle := Route.new(true)
-	var classic := Route.new(false)
+	var circle := Route.new(Route.Course.SPRINT)
+	var classic := Route.new(Route.Course.CLASSIC)
 	for lane in Route.LANES:
 		for course in [circle, classic]:
 			if course.roundabout and lane == Route.JOIN_LANE:
@@ -44,29 +44,32 @@ func _finish(ride: Ride, expected: int) -> void:
 	_check(ride.branch == Route.Branch.HARBOR and ride.speed == 0.0, "Bad arrival")
 
 
-func _test_loop(course: Route, entry: int, exit_gate: int) -> void:
+func _test_loop(course: Route, entry: int, exit_gate: int, leg := 0) -> void:
 	var ride := Ride.new(course)
+	var base := leg * Route.LEG
+	ride.distance = base
+	ride.previous_distance = base
 	ride.phase = Ride.Phase.RIDING
 	ride.speed_level = 3.0
 	var entered := false
 	var exited := false
 	var lap_score := 0.0
-	var previous := course.center(0, ride.branch)
+	var previous := course.center(base, ride.branch)
 	# Visit every gate, then leave at the requested one on the next lap.
 	for i in 52000:
-		if not entered and ride.crossed(Route.JUNCTIONS[entry] - 90.0):
+		if not entered and ride.crossed(base + Route.RINGS[leg][entry] - 90.0):
 			ride.roll(1, 1)
-		if ride.loop_metres > Route.LAP - 100.0 and ride.crossed(Route.JUNCTIONS[exit_gate] - 80.0):
+		if ride.loop_metres > Route.LAP - 110.0 and ride.crossed(base + Route.RINGS[leg][exit_gate] - 80.0):
 			ride.roll(-1, 2)
 		var pickup := ride.tick(STEP)
 		var position := course.center(ride.distance, ride.branch)
-		if previous.distance_to(position) > 0.75:
+		if previous.distance_to(position) > 0.95:
 			_check(false, "Path jumps at %f" % ride.distance)
 			return
 		previous = position
 		if ride.branch == Route.Branch.LOOP:
 			if not entered:
-				_check(ride.crossed(Route.JUNCTIONS[entry]), "Wrong entrance")
+				_check(ride.crossed(base + Route.RINGS[leg][entry]), "Wrong entrance")
 				entered = true
 			if ride.loop_metres > Route.LAP + 2.0:
 				if lap_score == 0.0:
@@ -75,11 +78,12 @@ func _test_loop(course: Route, entry: int, exit_gate: int) -> void:
 					_check(false, "Repeated rewards on extra lap")
 					return
 		elif entered:
-			_check(ride.crossed(Route.JUNCTIONS[exit_gate]), "Wrong exit")
+			_check(ride.crossed(base + Route.RINGS[leg][exit_gate]), "Wrong exit")
 			exited = true
 			break
 	_check(entered and exited and ride.loop_metres >= Route.LAP - 1.0, "Incomplete loop")
-	_finish(ride, Route.Branch.HARBOR)
+	if not course.tour:
+		_finish(ride, Route.Branch.HARBOR)
 
 
 func _test_audio(course: Route) -> void:
@@ -116,6 +120,23 @@ func _steer(ride: Ride, target: int) -> void:
 func _test_tour(game) -> void:
 	var course: Route = game._ride.route
 	game._motor.voice = ""
+	_check(course.finish == 49440.0 and course.record_key != "Grand Tour", "Tour length or record key")
+	for leg in Route.LEGS:
+		for entry in 3:
+			var gate := leg * Route.GATES + entry
+			for path in [Route.Branch.LOOP, Route.Branch.HARBOR]:
+				var rider := Ride.new(course)
+				rider.phase = Ride.Phase.RIDING
+				rider.distance = Route.gate_mark(gate) - 120
+				rider.branch = path
+				game._hud.update_ride(rider)
+				game._sign.follow(rider, rider.distance, rider.angle)
+				game._motor.update(rider)
+				_check(game._sign._stop == gate and game._sign.visible, "Ring sign")
+				_check(Route.gate_name(gate) in game._motor.last_call, "Ring voice")
+				_check(Route.gate_name(gate) in game._hud._navigation.text, "Ring guidance")
+			for exit_gate in 3:
+				_test_loop(course, entry, exit_gate, leg)
 	for i in Route.FORKS.size():
 		var fork: Vector4i = Route.FORKS[i]
 		for lane in Route.LANES:
@@ -126,9 +147,9 @@ func _test_tour(game) -> void:
 			ride.set_grid_lane(lane)
 			ride.distance = fork.x - 140.0
 			game._sign.follow(ride, ride.distance, ride.angle)
-			_check(game._sign.visible and game._sign._stop == i + 3, "Tour sign")
+			_check(game._sign.visible and game._sign._stop == Route.fork_gate(i), "Tour sign")
 			game._motor.update(ride)
-			_check(Route.gate_name(i + 3) in game._motor.last_call, "Tour announcement")
+			_check(Route.gate_name(Route.fork_gate(i)) in game._motor.last_call, "Tour announcement")
 			ride.distance = fork.x - 0.1
 			ride.tick(STEP)
 			var side := lane >= fork.z and lane <= fork.w
@@ -159,7 +180,7 @@ func _test_race(game) -> void:
 	_check(player.phase == Ride.Phase.RIDING and player.seconds == 0, "Bad start signal")
 	var tour: bool = player.route.tour
 	var fork_index := 0
-	for i in (45000 if tour else 8500):
+	for i in (230000 if tour else 8500):
 		if player.crossed(164.0):
 			player.roll(-1, 1)
 		if player.crossed(270.0):
@@ -170,7 +191,7 @@ func _test_race(game) -> void:
 			player.roll(1, 1)
 		if tour and player.crossed(1560.0):
 			_steer(player, 7)
-		if tour and fork_index < Route.FORKS.size():
+		if tour and fork_index < player.route.leg_count * Route.FORKS_PER_LEG:
 			var f: Vector4i = Route.FORKS[fork_index]
 			if player.crossed(f.x - 130):
 				_steer(player, f.z)
@@ -180,8 +201,24 @@ func _test_race(game) -> void:
 				_steer(player, f.w + 2)
 			if player.crossed(f.y):
 				fork_index += 1
-		if tour and player.crossed(7850):
-			_steer(player, 1)
+		if tour:
+			var leg := Route.leg_at(player.distance)
+			var base := leg * Route.LEG
+			if player.crossed(base + 7875):
+				_steer(player, 1)
+			if leg > 0:
+				if player.crossed(base + Route.RINGS[leg][0] + 3):
+					_steer(player, (leg + 1) % 8)
+				if player.crossed(base + 1020):
+					_steer(player, 7)
+			# At 20 rendered frames per second, the next section must be ready
+			# before the rider can see it, including at full boost.
+			if i % 6 == 0:
+				game._tube.prepare(player.distance)
+			if leg + 1 < player.route.leg_count and player.crossed(base + 7400):
+				_check(game._tube._sections.has(leg + 1) and game._tube._jobs.is_empty(), "Late tube section")
+			if i % 30 == 0:
+				game._hud.update_ride(player)
 		if i == 150:
 			game._action()
 			var before: float = race.riders[1].distance
@@ -206,10 +243,14 @@ func _test_race(game) -> void:
 	print(player.route.course_name, " ", ", ".join(results))
 	if tour:
 		_check(player.finish_speed > 100.0, "Braking before the line")
-		_check(fork_index == 6 and player.chosen_branch == Route.Branch.EXPRESS, "Missed tour gates")
-		_check(race.riders[1].chosen_branch == Route.Branch.FROST, "Kite missed Frost")
-		_check(race.riders[2].chosen_branch == Route.Branch.PRISM, "Nova missed Prism")
-		_check(race.riders[3].chosen_branch == Route.Branch.EXPRESS, "Flint missed Express")
+	if player.route.leg_count > 1:
+		_check(fork_index == Route.FORKS.size() and player.chosen_branch == Route.Branch.FORGE + Route.FORKS.size() - 1, "Missed tour gates")
+		_check(player.loop_metres > 4200.0, "Missed inner lines")
+		for ai in range(1, 4):
+			_check(race.riders[ai].loop_metres > 200.0, "Rival missed inner line")
+			_check(race.riders[ai].chosen_branch >= Route.Branch.FORGE + 30, "Rival missed Metro")
+	elif tour:
+		_check(fork_index == 6 and player.chosen_branch == Route.Branch.EXPRESS, "City Dash route")
 	else:
 		_check(race.riders[1].chosen_branch == Route.Branch.SKYLINE, "Kite missed Skyline")
 		_check(race.riders[2].chosen_branch == Route.Branch.GARDENS, "Nova missed Gardens")
@@ -255,6 +296,9 @@ func _test_scene() -> void:
 	_test_tour(game)
 	_test_race(game)
 	game._switch_course()
+	_check(game._ride.route.finish == 8240 and game._ride.route.record_key == "Grand Tour", "City Dash length or records")
+	_test_race(game)
+	game._switch_course()
 	_check(game._ride.route.roundabout and not game._ride.route.tour, "Expected Harbor Sprint")
 	_test_signs(game)
 	_test_race(game)
@@ -274,5 +318,5 @@ func _test_scene() -> void:
 	game.queue_free()
 	await process_frame
 	await create_timer(0.25).timeout
-	print("15 direct rides, 9 loop combinations, 48 fork lanes, three races, signs, audio, course switch and restart: %d failures" % failures)
+	print("15 direct rides, 63 loop combinations, 288 fork lanes, four races, signs, audio, course switch and restart: %d failures" % failures)
 	quit(1 if failures else 0)

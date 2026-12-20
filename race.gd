@@ -25,7 +25,7 @@ var _craft: Array[Node3D] = []
 func reset(player: Ride) -> void:
 	_plans = PLANS.duplicate(true)
 	if player.route.tour:
-		_plan_tour()
+		_plan_tour(player.route.leg_count)
 	riders = [player]
 	countdown = 3.0
 	for i in PLANS.size():
@@ -43,7 +43,7 @@ func reset(player: Ride) -> void:
 	draw_riders(1.0)
 
 
-func _plan_tour() -> void:
+func _plan_tour(leg_count: int) -> void:
 	for i in PLANS.size():
 		var plan: Array = _plans[i]
 		if i == 1:
@@ -52,11 +52,20 @@ func _plan_tour() -> void:
 		plan.append([1455, 0])
 		if i == 0:
 			plan.append([1560, 7])
-		for j in Route.FORKS.size():
+		for j in leg_count * Route.FORKS_PER_LEG:
 			var f: Vector4i = Route.FORKS[j]
-			var aim: int = Route.MAIN_LINES[j]
+			var aim := Route.main_lane(j)
 			var step := 1 if j % 2 == 0 else -1
-			match STRATEGIES[i][j]:
+			var leg := Route.leg_at(f.x)
+			if leg > 0 and j % Route.FORKS_PER_LEG == 0:
+				var base := leg * Route.LEG
+				if (leg + i) % 3 == 0:
+					# Take the inner arc, collect its gold, then leave at gate two.
+					plan.append_array([[base, 1], [base + Route.RINGS[leg][0] + 3, (leg + 1) % 8], [base + 570, 7]])
+				else:
+					plan.append_array([[base, 0], [base + 395, (leg + 2) % 8],
+						[base + 545, 0], [base + 915, (leg + 6) % 8], [base + 1030, 0]])
+			match STRATEGIES[i][(j + leg) % Route.FORKS_PER_LEG]:
 				1:
 					plan.append_array([[f.x - 160, f.z], [f.x + 128, f.w],
 						[f.x + 265, wrapi(f.w + 2, 0, 8)], [f.y - 70, 0]])
@@ -66,8 +75,8 @@ func _plan_tour() -> void:
 				_:
 					plan.append_array([[f.x - 122, 0], [f.x + 218, 1], [f.x + 512, aim]])
 			plan.append([f.y + 25, (j + 2) % 8])
-		if i != 2:
-			plan.append([7925, 1])
+			if j % Route.FORKS_PER_LEG == Route.FORKS_PER_LEG - 1 and i != 2:
+				plan.append([leg * Route.LEG + 7925, 1])
 
 
 func tick(dt: float) -> void:
@@ -110,8 +119,11 @@ func draw_riders(fraction: float) -> void:
 
 
 func progress(rider: Ride) -> float:
-	# Beyond Docks the loop heads back toward Gardens, away from the finish.
-	if rider.branch == Route.Branch.LOOP and rider.distance >= Route.JUNCTIONS[-1]:
+	# Beyond the last exit the rider must circle back to the first gate.
+	if rider.branch == Route.Branch.LOOP:
+		var leg := Route.leg_at(rider.distance)
+		if rider.distance < leg * Route.LEG + Route.RINGS[leg][-1]:
+			return rider.distance
 		return rider.distance - Route.LAP
 	return rider.distance
 

@@ -7,6 +7,10 @@ const SEGMENTS_PER_LANE := 6
 const START := -2.0
 const CHUNK := 192.0
 var _route: Route
+var _sections := {}
+var _building := -1
+var _jobs: Array[Vector3i] = []
+var _active := 0
 
 var _roundabout := false
 var _wall := ShaderMaterial.new()
@@ -22,16 +26,69 @@ func build(route: Route) -> void:
 	_wall.shader = WALL
 	_wall.set_shader_parameter("finish_mark", route.finish)
 	_wall.set_shader_parameter("entries", Vector3(Route.SECTORS[1], Route.SECTORS[2], Route.SECTORS[3]))
-	_add_shell(route, Route.Branch.HARBOR, START, route.finish + (Route.RUNOUT if route.tour else 0.0) + 20.0)
-	_add_shell(route, Route.Branch.GARDENS, Route.GARDENS_IN, Route.GARDENS_OUT)
-	_add_shell(route, Route.Branch.SKYLINE, Route.SKYLINE_IN, Route.SKYLINE_OUT)
-	if _roundabout:
-		_add_shell(route, Route.Branch.LOOP, 0.0, Route.LAP)
-	if route.tour:
-		for i in Route.FORKS.size():
-			var fork: Vector4i = Route.FORKS[i]
-			_add_shell(route, Route.Branch.FORGE + i, fork.x, fork.y)
+	_schedule(0)
+	_finish_section()
 	_build_pills(route)
+
+
+# Keep departure ready for restart and build the next leg a small piece at a time.
+func prepare(distance: float) -> void:
+	if _route.leg_count == 1:
+		return
+	var leg := Route.leg_at(distance)
+	if leg != _active:
+		if not _sections.has(leg):
+			_schedule(leg)
+		if _building == leg:
+			_finish_section()
+		_active = leg
+		for key in _sections.keys():
+			if key != 0 and key != leg and key != leg + 1:
+				_sections[key].queue_free()
+				_sections.erase(key)
+				if key == _building:
+					_jobs.clear()
+					_building = -1
+	if leg + 1 < _route.leg_count and distance >= leg * Route.LEG + 3000 and not _sections.has(leg + 1):
+		_schedule(leg + 1)
+	if not _jobs.is_empty():
+		_build_next()
+
+
+func _schedule(leg: int) -> void:
+	_building = leg
+	_jobs.clear()
+	var section := Node3D.new()
+	_sections[leg] = section
+	add_child(section)
+	var base := leg * Route.LEG
+	var end := _route.finish + (Route.RUNOUT if _route.tour else 0.0) + 20.0
+	if _route.tour and leg + 1 < _route.leg_count:
+		end = base + Route.LEG
+	_add_shell(Route.Branch.HARBOR, START if leg == 0 else base, end)
+	if leg == 0:
+		_add_shell(Route.Branch.GARDENS, Route.GARDENS_IN, Route.GARDENS_OUT)
+		_add_shell(Route.Branch.SKYLINE, Route.SKYLINE_IN, Route.SKYLINE_OUT)
+	if _roundabout:
+		_add_shell(Route.Branch.LOOP, base, base + Route.LAP)
+	if _route.tour:
+		for j in Route.FORKS_PER_LEG:
+			var i := leg * Route.FORKS_PER_LEG + j
+			var fork: Vector4i = Route.FORKS[i]
+			_add_shell(Route.Branch.FORGE + i, fork.x, fork.y)
+	_jobs.reverse()
+
+
+func _finish_section() -> void:
+	while not _jobs.is_empty():
+		_build_next()
+
+
+func _build_next() -> void:
+	var job: Vector3i = _jobs.pop_back()
+	_build_chunk(_route, job.x, job.y, job.z)
+	if _jobs.is_empty():
+		_building = -1
 
 
 func select_lane(lane: int) -> void:
@@ -47,11 +104,11 @@ func reset_pills() -> void:
 		pill.show()
 
 
-func _add_shell(route: Route, branch: int, start: float, end: float) -> void:
+func _add_shell(branch: int, start: float, end: float) -> void:
 	# Short meshes let Godot cull distant parts of the closed course.
 	while start < end:
-		var stop := minf(start + CHUNK, end)
-		_build_chunk(route, branch, start, stop)
+		var stop := minf(start + (CHUNK if _building == 0 else 32.0), end)
+		_jobs.append(Vector3i(branch, int(start), int(stop)))
 		start = stop
 
 
@@ -70,12 +127,15 @@ func _build_chunk(route: Route, branch: int, start: float, end: float) -> void:
 		var near_start: Array[Transform3D] = []
 		var near_end: Array[Transform3D] = []
 		var nearby: Array = []
-		if mid_s < Route.FINISH:
+		var leg := mini(Route.leg_at(mid_s), route.leg_count - 1)
+		if leg > 0 and mid_s < leg * Route.LEG + Route.DEPART_RING:
+			nearby = [Route.Branch.HARBOR, Route.Branch.LOOP]
+		elif mid_s < Route.FINISH:
 			nearby = [Route.Branch.HARBOR, Route.Branch.GARDENS, Route.Branch.SKYLINE]
 			if _roundabout:
 				nearby.append(Route.Branch.LOOP)
 		elif route.tour and branch != Route.Branch.LOOP:
-			for i in Route.FORKS.size():
+			for i in range(leg * Route.FORKS_PER_LEG, (leg + 1) * Route.FORKS_PER_LEG):
 				var f: Vector4i = Route.FORKS[i]
 				if mid_s > f.x and mid_s < f.y:
 					nearby = [Route.Branch.HARBOR, Route.Branch.FORGE + i]
@@ -94,14 +154,15 @@ func _build_chunk(route: Route, branch: int, start: float, end: float) -> void:
 					near_start.append(route.frame(start_s, other))
 					near_end.append(route.frame(end_s, other))
 
+		var next := route.next_gate(mid_s, branch)
 		for lane in range(Route.LANES):
-			var tint := _lane_tint(branch, lane, mid_s)
-			var lead := _lead(branch, lane, mid_s)
+			var tint := _lane_tint(branch, lane, mid_s, next)
+			var lead := _lead(branch, lane, mid_s, next)
 			var guide := Vector2(1.0 - smoothstep(45.0, 115.0, lead), 0.0)
 			if _roundabout:
 				guide.y = 1.0 - smoothstep(10.0, 21.0, lead)
-			if route.tour and branch != Route.Branch.LOOP:
-				guide.y += 2.0 * Route.district(mid_s)
+			if route.tour and (branch != Route.Branch.LOOP or leg > 0):
+				guide.y += 2.0 * route.area_at(mid_s)
 			# Share the two vertices at each division across adjacent triangles.
 			var base := (emitted * Route.LANES + lane) * (SEGMENTS_PER_LANE + 1) * 2
 			for segment in range(SEGMENTS_PER_LANE + 1):
@@ -124,30 +185,28 @@ func _build_chunk(route: Route, branch: int, start: float, end: float) -> void:
 	shell.mesh = surface.commit()
 	shell.material_override = _wall
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(shell)
+	_sections[_building].add_child(shell)
 
 
-func _lane_tint(branch: int, lane: int, distance: float) -> Color:
-	var tint: Color = Route.BRANCH_COLORS[branch]
-	var next := _route.next_gate(distance, branch)
+func _lane_tint(branch: int, lane: int, distance: float, next: int) -> Color:
+	var tint: Color = Route.branch_color(branch)
 	if _roundabout and (branch == Route.Branch.LOOP or (branch == Route.Branch.HARBOR and next >= 0)):
-		tint = Route.BRANCH_COLORS[Route.junction_path(branch, lane, next)]
+		tint = Route.branch_color(Route.junction_path(branch, lane, next))
 	elif branch == Route.Branch.HARBOR and distance < Route.SKYLINE_IN:
 		var destination := Route.lane_destination(lane)
 		if destination != Route.Branch.GARDENS or distance < Route.GARDENS_IN:
 			tint = Route.BRANCH_COLORS[destination]
 	if _route.tour and branch != Route.Branch.LOOP and distance >= Route.SECTORS[1]:
-		var district := Route.district(distance)
+		var district := _route.area_at(distance)
 		if branch == Route.Branch.HARBOR and (next < 0 or Route.junction_path(branch, lane, next) == branch):
 			tint = Route.LIGHTS[district]
 	return tint
 
 
-func _lead(branch: int, lane: int, distance: float) -> float:
+func _lead(branch: int, lane: int, distance: float, next: int) -> float:
 	if branch != Route.Branch.HARBOR and branch != Route.Branch.LOOP:
 		return INF
 	if _roundabout:
-		var next := _route.next_gate(distance, branch)
 		if next >= 0 and Route.junction_path(branch, lane, next) != branch:
 			return Route.gate_mark(next) - distance
 	elif Route.lane_destination(lane) == Route.Branch.GARDENS and distance < Route.GARDENS_IN:

@@ -1,8 +1,8 @@
 [Setup]
 AppId={{18F9DE01-A64A-4007-AA2D-0256597B3A9E}
 AppName=Tube City - Grand Tour
-AppVersion=0.3.0
-VersionInfoVersion=0.3.0.0
+AppVersion=0.4.0
+VersionInfoVersion=0.4.0.0
 AppPublisher=Ian Rastall
 AppPublisherURL=https://github.com/ianrastall/tube-city
 DefaultDirName={localappdata}\Programs\Tube City - Grand Tour

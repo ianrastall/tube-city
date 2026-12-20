@@ -84,7 +84,7 @@ func _panel(rect: Rect2, color: Color, radius: int) -> void:
 
 
 func _choice(x: float, width: float, badge: String, name_text: String, branch: int, selected: bool) -> void:
-	var color: Color = Route.BRANCH_COLORS[branch]
+	var color: Color = Route.branch_color(branch)
 	var badge_width := 156.0 if badge == "Other" else (114.0 if badge.length() > 1 else 68.0)
 	_panel(Rect2(x, 145, badge_width, 76), color, 12)
 	_text(badge, x, 201, 45 if badge == "Other" else 50, INK, badge_width, HORIZONTAL_ALIGNMENT_CENTER)
@@ -102,23 +102,23 @@ func _draw_board() -> void:
 	_text(Route.gate_name(_stop).to_upper(), 160, 83, 52, WHITE)
 	_text("%d m" % _metres, 574, 81, 46, MINT, 226, HORIZONTAL_ALIGNMENT_RIGHT)
 	_face.draw_line(Vector2(32, 120), Vector2(808, 120), Color("#547378"), 3)
-	if _stop >= Route.JUNCTIONS.size():
-		var index := _stop - Route.JUNCTIONS.size()
+	if not Route.ring_gate(_stop):
+		var index := Route.fork_index(_stop)
 		var f: Vector4i = Route.FORKS[index]
 		var side := Route.Branch.FORGE + index
 		var selected := _lane >= f.z and _lane <= f.w
 		_choice(36, 370, "%d–%d" % [f.z, f.w], Route.BRANCH_NAMES[side], side, selected)
 		_choice(442, 355, "Other", "Main", Route.Branch.HARBOR, not selected)
 	elif _on_loop:
-		_choice(36, 355, str(Route.LEAVE_LANE), "Harbor", Route.Branch.HARBOR, _lane == Route.LEAVE_LANE)
+		_choice(36, 355, str(Route.LEAVE_LANE), "Main", Route.Branch.HARBOR, _lane == Route.LEAVE_LANE)
 		_choice(437, 365, "Other", "Loop", Route.Branch.LOOP, _lane != Route.LEAVE_LANE)
-	elif _stop == 2:
+	elif _stop >= 2:
 		_choice(36, 355, str(Route.JOIN_LANE), "Loop", Route.Branch.LOOP, _lane == Route.JOIN_LANE)
-		_choice(437, 365, "Other", "Harbor", Route.Branch.HARBOR, _lane != Route.JOIN_LANE)
+		_choice(437, 365, "Other", "Main", Route.Branch.HARBOR, _lane != Route.JOIN_LANE)
 	else:
 		var side := Route.Branch.GARDENS if _stop == 0 else Route.Branch.SKYLINE
 		_choice(36, 372, "5–6" if _stop == 0 else "2–4", Route.STOPS[_stop], side, Route.lane_destination(_lane) == side)
 		if _roundabout:
 			_choice(486, 310, str(Route.JOIN_LANE), "Loop", Route.Branch.LOOP, _lane == Route.JOIN_LANE)
 		else:
-			_choice(437, 365, "Other", "Harbor", Route.Branch.HARBOR, Route.lane_destination(_lane) != side)
+			_choice(437, 365, "Other", "Main", Route.Branch.HARBOR, Route.lane_destination(_lane) != side)

@@ -7,7 +7,7 @@ const Scenery = preload("res://harbor_scenery.gd")
 const Hud = preload("res://hud.gd")
 
 var _scenery := Scenery.new()
-var _route := Route.new(true, true)
+var _route := Route.new()
 var _ride := Ride.new(_route)
 var _tube := Tube.new()
 var _race := preload("res://race.gd").new()
@@ -22,6 +22,7 @@ var _displayed_lane := 0
 var _notice_left := 0.0
 var _hud_left := 0.0
 var _arrival_seconds := 0.0
+var _leg_start := 0.0
 
 
 func _ready() -> void:
@@ -62,12 +63,7 @@ func _build_track() -> void:
 func _switch_course() -> void:
 	_scenery.queue_free()
 	_tube.queue_free()
-	if _route.tour:
-		_route = Route.new(true)
-	elif _route.roundabout:
-		_route = Route.new(false)
-	else:
-		_route = Route.new(true, true)
+	_route = Route.new((int(_route.course) + 1) % Route.COURSES.size())
 	_scenery = Scenery.new()
 	_tube = Tube.new()
 	_build_track()
@@ -96,14 +92,21 @@ func _physics_process(delta: float) -> void:
 		_notify(detail, Route.PILL_COLORS[item.w], _tones[item.w])
 	elif previous_branch != _ride.branch:
 		var detail := "Taking %s" % Route.BRANCH_NAMES[_ride.branch]
+		if _ride.branch == Route.Branch.LOOP:
+			detail = "Joining the %s loop" % Route.LEG_NAMES[Route.leg_at(_ride.distance)]
 		if _ride.branch == Route.Branch.HARBOR:
 			detail = "Back on the main line" if _ride.distance > Route.FINISH else "Rejoined Harbor"
-		_notify(detail, Route.BRANCH_COLORS[_ride.branch], _junction_chime)
+		_notify(detail, Route.branch_color(_ride.branch), _junction_chime)
 		_hud_left = 0.0
 	elif _route.tour and _ride.branch != Route.Branch.LOOP:
-		var district := Route.district(_ride.distance)
+		var district := _route.area_at(_ride.distance)
 		if district > 0 and _ride.crossed(Route.SECTORS[district]):
-			_notify("Entering " + Route.DISTRICTS[district], Route.LIGHTS[district], _junction_chime)
+			var message := "Entering " + str(Route.DISTRICTS[district])
+			if district >= 4:
+				var split := _race.clock_text(_ride.seconds - _leg_start)
+				_leg_start = _ride.seconds
+				message = "%s   ·   Leg %d in %s" % [message, Route.leg_at(_ride.distance), split]
+			_notify(message, Route.LIGHTS[district], _junction_chime)
 		elif _ride.crossed(_route.finish - 500):
 			_notify("Final 500 m", Hud.ACCENT, _junction_chime)
 	var lane := _ride.lane()
@@ -118,6 +121,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_tube.prepare(_ride.distance)
 	_motor.update(_ride)
 	if _ride.phase == Ride.Phase.FINISHED:
 		_arrival_seconds += delta
@@ -197,8 +201,10 @@ func _restart() -> void:
 	_race.reset(_ride)
 	_displayed_lane = 0
 	_arrival_seconds = 0.0
+	_leg_start = 0.0
 	_tube.select_lane(0)
 	_tube.reset_pills()
+	_tube.prepare(0.0)
 	_notice_left = 0.0
 	_motor.reset()
 	_chime.stop()

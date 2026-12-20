@@ -27,7 +27,8 @@ var route: Route
 var _furthest := 0.0
 var used_loop := false
 var loop_metres := 0.0
-var _paid_arcs := [false, false, false]
+var ring_metres := 0.0
+var _paid_arcs := {}
 var _roll_start := 0.0
 var _roll_target := 0.0
 var _roll_duration := 0.0
@@ -81,15 +82,17 @@ func tick(dt: float) -> int:
 	var fresh := 0.0
 	if on_loop:
 		loop_metres += metres
-		var arc := Route.next_junction(previous_distance)
-		if arc == -1:
-			arc = 0
-		if not _paid_arcs[arc]:
+		ring_metres += metres
+		var leg := Route.leg_at(previous_distance)
+		var arc := route.next_gate(previous_distance, branch)
+		if arc < 0:
+			arc = leg * Route.GATES
+		if not _paid_arcs.has(arc):
 			fresh = metres
-		if distance >= Route.LAP:
+		if distance >= leg * Route.LEG + Route.LAP:
 			distance -= Route.LAP
 			previous_distance -= Route.LAP
-		if crossed(Route.JUNCTIONS[arc]):
+		if crossed(Route.gate_mark(arc)):
 			_paid_arcs[arc] = true
 	else:
 		distance = minf(route.finish, distance)
@@ -104,6 +107,8 @@ func tick(dt: float) -> int:
 		if gate >= 0 and crossed(Route.gate_mark(gate)):
 			branch = Route.junction_path(branch, active_lane, gate)
 			if branch == Route.Branch.LOOP:
+				if not on_loop:
+					ring_metres = 0.0
 				used_loop = true
 			elif branch != Route.Branch.HARBOR:
 				chosen_branch = branch
