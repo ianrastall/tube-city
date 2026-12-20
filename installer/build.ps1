@@ -1,30 +1,23 @@
-# Builds build\installer\TubeCitySetup.exe from the Release preset.
-# Run inside D:\titania\toolchain\Enter-Toolchain.ps1 after building windows-msvc-release.
-param([string] $Preset = 'windows-msvc-release')
-
+param([string]$Godot = 'godot', [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'app.ps1')
-$root = Split-Path -Parent $PSScriptRoot
-$build = Join-Path $root "build\$Preset"
-
-Push-Location -LiteralPath $root
+Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $rustSysroot = & rustc --print sysroot
-    if ($LASTEXITCODE -ne 0) { throw 'Could not locate the pinned Rust toolchain.' }
+    New-Item -ItemType Directory -Force -Path build | Out-Null
+    New-Item -ItemType File -Force -Path build\.gdignore | Out-Null
+    & $Godot --headless --import
+    if ($LASTEXITCODE) { throw 'Godot import failed' }
+    & $Godot --headless --script res://tests/roundabout.gd
+    if ($LASTEXITCODE) { throw 'Route tests failed' }
+    & $Godot --headless --export-release 'Windows Desktop' 'build/TubeCityHarbor.exe'
+    if ($LASTEXITCODE) { throw 'Windows export failed' }
+    $log = Join-Path $PWD 'build\startup.log'
+    $check = Start-Process -FilePath "$PWD\build\TubeCityHarbor.exe" -WindowStyle Hidden -PassThru -Wait -ArgumentList "--headless --quit-after 6 --log-file `"$log`""
+    if ($check.ExitCode -or !(Test-Path $log) -or (Select-String -Path $log -Pattern 'ERROR:')) {
+        throw "Exported game failed its startup check. See $log"
+    }
+    & $Iscc /Qp installer\harbor.iss
+    if ($LASTEXITCODE) { throw 'Setup compilation failed' }
+    Compress-Archive -LiteralPath 'build\TubeCityHarbor.exe','LICENSE','installer\Controls.txt','installer\Godot-notices.txt' -DestinationPath 'TubeCityHarbor-Windows-x64.zip' -Force
 } finally {
     Pop-Location
 }
-$rustNotices = Join-Path $rustSysroot 'share\doc\rust'
-
-& (Join-Path (Get-TitaniaUiRoot $build) 'tools\Build-TitaniaInstaller.ps1') @App `
-    -BuildDir $build `
-    -Files @('TubeCity.exe', 'tube-city-cli.exe', 'tubecity_c.dll') `
-    -SetupIcon (Join-Path $root 'app\resources\app.ico') `
-    -OutputDir (Join-Path $root 'build\installer') `
-    -Notices @(
-        (Join-Path $root 'LICENSE')
-        (Join-Path $root 'THIRD_PARTY.md')
-        (Join-Path $root 'docs\announcement-recording.md')
-        (Join-Path $rustNotices 'COPYRIGHT-library.html')
-        (Join-Path $rustNotices 'licenses')
-    )

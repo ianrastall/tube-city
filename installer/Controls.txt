@@ -1,0 +1,24 @@
+Tube City - Harbor Line 0.2.0-dev
+Windows x64 / Godot 4.8
+
+Run TubeCityHarbor.exe. Press Space to start the countdown, pause or resume.
+Beat Kite, Nova and Flint to Harbor Terminal. The fastest time wins.
+Points are a separate challenge. Each racer has independent pickups.
+Watch for signs inside the tube showing the lane choices at each junction.
+Left and Right roll one lane. Hold 2 or 3 with an arrow to roll farther.
+R returns to departure. Tab switches courses there. F11 toggles full screen.
+
+Harbor roundabout
+At Gardens, Skyline or Docks, roll into lane 1 on Harbor to join the
+same 3.6 km loop. Stay in any lane except 7 to keep circling. At any
+junction, lane 7 takes you back to Harbor. Lane 0 follows the current tube.
+
+On Harbor, lanes 5 and 6 take the Gardens branch at the first junction.
+Lanes 2, 3 and 4 take Skyline at the second. Both merge back into Harbor.
+Green speeds you up, blue slows you down, red doubles your points multiplier
+and purple resets speed. Missed pills remain on the next lap.
+
+The announcer uses an installed English Windows voice. Without one,
+the junction map and the lane guide still work.
+
+https://github.com/ianrastall/tube-city

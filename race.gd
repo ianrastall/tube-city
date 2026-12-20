@@ -1,0 +1,158 @@
+extends Node3D
+
+const Route = preload("res://route.gd")
+const Ride = preload("res://ride.gd")
+const NAMES := ["You", "Kite", "Nova", "Flint"]
+const COLORS := [Color("#9adbd1"), Color("#ffad47"), Color("#b199ff"), Color("#ff5869")]
+const GRID_LANES := [2, 6, 4]
+# Each rider steers towards a sequence of (route marker, target lane) pairs.
+# The ride simulation handles acceleration, rolls, pills and forks for all four.
+const PLANS := [
+	[[24, 0], [112, 1], [184, 7], [264, 0], [390, 7], [553, 2], [735, 3], [951, 4], [1080, 2], [1280, 1], [1350, 0]],
+	[[45, 7], [245, 6], [748, 5], [926, 6], [1130, 7], [1345, 6]],
+	[[16, 1], [57, 0], [118, 1], [210, 0], [474, 7], [589, 0], [740, 7], [890, 0], [1010, 7], [1152, 0], [1380, 7]],
+]
+
+var riders: Array[Ride] = []
+var countdown := 3.0
+var _moves := [0, 0, 0]
+var _craft: Array[Node3D] = []
+
+
+func reset(player: Ride) -> void:
+	riders = [player]
+	countdown = 3.0
+	for i in PLANS.size():
+		_moves[i] = 0
+		var rival := Ride.new(player.route)
+		rival.distance = 6.4 + i * 2.1
+		rival.previous_distance = rival.distance
+		rival.set_grid_lane(GRID_LANES[i])
+		rival.phase = Ride.Phase.RIDING
+		riders.append(rival)
+		if i >= _craft.size():
+			var craft := _make_craft(COLORS[i + 1])
+			_craft.append(craft)
+			add_child(craft)
+	draw_riders(1.0)
+
+
+func tick(dt: float) -> void:
+	var player := riders[0]
+	if player.phase == Ride.Phase.COUNTDOWN:
+		countdown = maxf(0.0, countdown - dt)
+		if countdown < 0.00001:
+			countdown = 0.0
+			player.phase = Ride.Phase.RIDING
+		return
+	if player.phase != Ride.Phase.RIDING and player.phase != Ride.Phase.FINISHED:
+		return
+	for i in PLANS.size():
+		var rival := riders[i + 1]
+		var step: int = _moves[i]
+		if step < PLANS[i].size() and rival.distance >= PLANS[i][step][0]:
+			var delta := wrapi(int(PLANS[i][step][1]) - rival.lane(), -4, 4)
+			if delta:
+				rival.roll(signi(delta), absi(delta))
+			_moves[i] += 1
+		rival.tick(dt)
+
+
+func draw_riders(fraction: float) -> void:
+	var player := riders[0]
+	for i in _craft.size():
+		var rival := riders[i + 1]
+		var craft := _craft[i]
+		var distance := lerpf(rival.previous_distance, rival.distance, fraction)
+		var angle := lerpf(rival.previous_angle, rival.angle, fraction)
+		var frame := rival.route.frame(distance, rival.branch)
+		var up := -Route.radial(frame.basis, angle)
+		var pose := Transform3D(Basis(up.cross(frame.basis.z), up, frame.basis.z), frame.origin - up * 2.47)
+		craft.transform = pose
+		# Riders can pass through one another. Keep the cockpit clear during a pass.
+		var overlap := absf(distance - player.distance) < 2.0 and absf(angle_difference(player.angle, angle)) < 0.43
+		craft.visible = not overlap and rival.phase != Ride.Phase.FINISHED
+
+
+func _progress(rider: Ride) -> float:
+	# Beyond Docks the loop heads back toward Gardens, away from the finish.
+	if rider.branch == Route.Branch.LOOP and rider.distance >= Route.JUNCTIONS[-1]:
+		return rider.distance - Route.LAP
+	return rider.distance
+
+
+func _ahead(a: int, b: int) -> bool:
+	var first := riders[a]
+	var second := riders[b]
+	if first.phase == Ride.Phase.FINISHED and second.phase == Ride.Phase.FINISHED:
+		return first.seconds < second.seconds
+	if first.phase == Ride.Phase.FINISHED or second.phase == Ride.Phase.FINISHED:
+		return first.phase == Ride.Phase.FINISHED
+	return _progress(first) > _progress(second)
+
+
+func order() -> Array:
+	var positions := range(riders.size())
+	positions.sort_custom(_ahead)
+	return positions
+
+
+static func clock_text(seconds: float) -> String:
+	var ticks := floori(seconds * 100.0)
+	return "%d:%02d.%02d" % [floori(ticks / 6000.0), floori(ticks / 100.0) % 60, ticks % 100]
+
+
+func _make_craft(paint: Color) -> Node3D:
+	var model := Node3D.new()
+	var body := _material(paint)
+	var carbon := _material(Color("#1c2c3b"))
+	var visor := _material(Color("#38576c"))
+	var light := _material(paint.lightened(0.32), true)
+	# Tapered central hull and tinted canopy.
+	_pod(model, Vector3.ZERO, Vector3(0.94, 0.60, 2.12), body)
+	_pod(model, Vector3(0, 0.19, -0.04), Vector3(0.72, 0.54, 1.26), visor)
+	_part(model, Vector3(0, -0.16, 0.22), Vector3(1.06, 0.19, 1.38), carbon)
+	_part(model, Vector3(0, 0.05, 0.86), Vector3(0.72, 0.25, 0.28), carbon)
+	_part(model, Vector3(0, 0.07, 1.01), Vector3(0.59, 0.065, 0.03), light)
+	for side in [-1.0, 1.0]:
+		var x := float(side)
+		var wing := _part(model, Vector3(0.60 * x, 0, 0.38), Vector3(0.62, 0.09, 0.47), body)
+		wing.rotation.y = -0.44 * x
+		var fin := _part(model, Vector3(0.76 * x, 0.13, 0.65), Vector3(0.072, 0.48, 0.54), body)
+		fin.rotation.z = -0.4 * x
+		fin.rotation.x = 0.45
+		_pod(model, Vector3(0.53 * x, -0.072, 0.44), Vector3(0.35, 0.33, 1.33), carbon)
+		_pod(model, Vector3(0.53 * x, -0.072, 1.04), Vector3(0.24, 0.22, 0.28), light)
+	return model
+
+
+func _material(tint: Color, lit := false) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.roughness = 0.38
+	if lit:
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return mat
+
+
+func _part(parent: Node3D, point: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = mat
+	part.position = point
+	parent.add_child(part)
+	return part
+
+
+func _pod(parent: Node3D, point: Vector3, dimensions: Vector3, mat: Material) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 16
+	mesh.rings = 10
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = mat
+	part.position = point
+	part.scale = dimensions
+	parent.add_child(part)
