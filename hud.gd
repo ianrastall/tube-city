@@ -14,6 +14,12 @@ var race: Race
 var _position: Label
 var _count: Label
 var _timing: Label
+var _track: Control
+var _distance_text: Label
+var _boost_label: Label
+var _phase_note := ""
+var _best_times := ConfigFile.new()
+var _recorded := false
 var _root: Control
 var _scores: Array[Label] = []
 var _line: Label
@@ -21,6 +27,7 @@ var _map: Control
 var _map_distance := 0.0
 var _map_target := -1
 var _navigation: Label
+var _pickup: Label
 var _route_card: PanelContainer
 var _route_rows: Array[Label] = []
 var _lanes: LaneDisplay
@@ -38,6 +45,8 @@ var _shown_stats := Vector3i(-1, -1, -1)
 
 
 func build() -> void:
+	if FileAccess.file_exists("user://best_times.cfg"):
+		_best_times.load("user://best_times.cfg")
 	_root = Control.new()
 	add_child(_root)
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,6 +82,17 @@ func build() -> void:
 		column.add_child(value)
 		stats.add_child(column)
 
+	_distance_text = _label("", 15, INK)
+	stats_card.get_child(0).add_child(_distance_text)
+	_track = Control.new()
+	_track.custom_minimum_size = Vector2(282, 43)
+	_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_track.draw.connect(_draw_track)
+	stats_card.get_child(0).add_child(_track)
+	_boost_label = _label("", 15, Route.PILL_COLORS[Route.Pill.BOOST])
+	stats_card.get_child(0).add_child(_boost_label)
+	_boost_label.hide()
+
 	_route_card = _panel(1, 1, Vector2(-24, -22), Vector2(310, 0))
 	var route_content := _route_card.get_child(0) as VBoxContainer
 	_navigation = _label("", 17)
@@ -95,6 +115,9 @@ func build() -> void:
 		var caption := _label(line, 14, MUTED)
 		_route_rows.append(caption)
 		roles.add_child(caption)
+
+	_pickup = _label("", 16, MUTED)
+	route_content.add_child(_pickup)
 
 	_notice_card = _panel(0, 1, Vector2(24, -22), Vector2(252, 0))
 	_notice = _label("", 18)
@@ -130,10 +153,52 @@ func build() -> void:
 	instructions.add_child(_action)
 
 
+func _draw_track() -> void:
+	var rider := race.riders[0]
+	var font := _line.get_theme_default_font()
+	var width := _track.size.x - 12.0
+	var course := rider.route
+	for i in range(Route.SECTORS.size() if course.tour else 1):
+		var x: float = 6.0 + width * Route.SECTORS[i] / course.finish
+		var end: float = Route.SECTORS[i + 1] if course.tour and i < Route.SECTORS.size() - 1 else course.finish
+		var span: float = width * (end - Route.SECTORS[i]) / course.finish
+		var tint: Color = Route.LIGHTS[i]
+		_track.draw_rect(Rect2(x, 10, span - 2, 4), tint.darkened(0.4))
+		if course.tour:
+			_track.draw_string(font, Vector2(x, 43), Route.DISTRICTS[i], HORIZONTAL_ALIGNMENT_CENTER, span, 11, tint)
+	# Offset overlapping markers so the entire pack stays visible.
+	var placed: Array[Vector2] = []
+	for i in race.riders.size():
+		var other := race.riders[i]
+		var progress := clampf(race.progress(other) / course.finish, 0.0, 1.0)
+		var point := Vector2(6.0 + progress * width, 12.0)
+		for offset in [0, -9, 9, 17]:
+			point.y = 12.0 + offset
+			if placed.all(func(p): return p.distance_squared_to(point) >= 64.0):
+				break
+		placed.append(point)
+		_track.draw_circle(point, 5, Color("#0d202b"), true, -1, true)
+		_track.draw_circle(point, 4 if i == 0 else 3, INK if i == 0 else Race.COLORS[i], true, -1, true)
+
+
 func _update_race(ride: Ride) -> void:
 	var positions := race.order()
 	var place := positions.find(0) + 1
 	var racing := ride.phase != Ride.Phase.READY
+	var course := ride.route
+	var district := Route.district(ride.distance) if course.tour and ride.branch != Route.Branch.LOOP else 0
+	_line.text = course.course_name
+	if racing and course.tour:
+		_line.text += "   /   " + ("Loop" if ride.branch == Route.Branch.LOOP else Route.DISTRICTS[district])
+	_line.add_theme_color_override("font_color", Route.LIGHTS[district])
+	_distance_text.text = "9 junctions    ·    8.24 km" if course.tour else "Harbor Terminal    ·    1.57 km"
+	if racing:
+		_distance_text.text = "Loop   ·   %.2f km ridden" % (ride.loop_metres / 1000.0) if ride.branch == Route.Branch.LOOP else "%.2f  /  %.2f km" % [ride.distance / 1000.0, course.finish / 1000.0]
+	_track.visible = course.tour or racing
+	_track.queue_redraw()
+	_boost_label.visible = ride.boost_left > 0.0 and racing and ride.phase != Ride.Phase.FINISHED
+	if _boost_label.visible:
+		_boost_label.text = "BOOST     +0.8×     %.1f s" % ride.boost_left
 	_position.text = "POSITION   %d / 4" % place if racing else "TUBE CITY"
 	_timing.visible = racing
 	_timing.text = Race.clock_text(ride.seconds)
@@ -141,6 +206,14 @@ func _update_race(ride: Ride) -> void:
 	_count.text = str(ceili(race.countdown)) if race.countdown > 0.0 else "GO"
 	if ride.phase == Ride.Phase.FINISHED:
 		_heading.text = ["1st", "2nd", "3rd", "4th"][place - 1] + " at Harbor Terminal"
+		if not _recorded:
+			_recorded = true
+			var best := float(_best_times.get_value("times", course.course_name, INF))
+			_phase_note = "Best   " + Race.clock_text(minf(best, ride.seconds))
+			if ride.seconds < best and DisplayServer.get_name() != "headless":
+				_best_times.set_value("times", course.course_name, ride.seconds)
+				if _best_times.save("user://best_times.cfg") == OK:
+					_phase_note = "Personal best   " + Race.clock_text(ride.seconds)
 		var lines := PackedStringArray()
 		for i in positions.size():
 			var index: int = positions[i]
@@ -148,11 +221,41 @@ func _update_race(ride: Ride) -> void:
 			var time := Race.clock_text(racer.seconds) if racer.phase == Ride.Phase.FINISHED else "Racing"
 			lines.append("%d    %s    ·    %s" % [i + 1, Race.NAMES[index], time])
 		var via: String = "Loop" if ride.used_loop else Route.BRANCH_NAMES[ride.chosen_branch]
-		_description.text = "\n".join(lines) + "\n\nVia %s   ·   %d points" % [via, floori(ride.score)]
+		_description.text = "\n".join(lines) + "\n\nVia %s   ·   %d points" % [via, floori(ride.score)] + "\n" + _phase_note
+
+
+func _preview_pickup(ride: Ride) -> void:
+	_pickup.visible = ride.phase == Ride.Phase.RIDING
+	if not _pickup.visible:
+		return
+	# Show what is reachable on this stretch. Don't suggest a lane across a fork.
+	var limit := ride.distance + 250.0
+	var gate := ride.route.next_gate(ride.distance, ride.branch)
+	if gate >= 0:
+		limit = minf(limit, Route.gate_mark(gate))
+	var nearest := -1
+	for i in ride.route.pills.size():
+		var item: Vector4i = ride.route.pills[i]
+		if item.y != ride.branch or ride.collected[i]:
+			continue
+		var mark := float(item.x)
+		if mark <= ride.distance and ride.branch == Route.Branch.LOOP:
+			mark += Route.LAP
+		if mark > ride.distance and mark <= limit:
+			nearest = i
+			limit = mark
+	if nearest == -1:
+		_pickup.text = "Choose your exit" if gate >= 0 and limit == Route.gate_mark(gate) else "Clear ahead"
+		_pickup.add_theme_color_override("font_color", MUTED)
+		return
+	var target: Vector4i = ride.route.pills[nearest]
+	_pickup.text = "%s    ·    Lane %d    ·    %d m" % [Route.PILL_NAMES[target.w], target.z, ceili(limit - ride.distance)]
+	_pickup.add_theme_color_override("font_color", Route.PILL_COLORS[target.w])
 
 
 func update_ride(ride: Ride) -> void:
 	_update_race(ride)
+	_preview_pickup(ride)
 	var stats := Vector3i(floori(ride.score), roundi(ride.speed / Ride.BASE_SPEED * 10.0), ride.multiplier)
 	if stats != _shown_stats:
 		_scores[0].text = str(stats.x)
@@ -166,6 +269,9 @@ func update_ride(ride: Ride) -> void:
 		_update_exits(ride)
 		return
 
+	if ride.route.tour and ride.distance >= Route.JUNCTIONS[-1] and ride.branch != Route.Branch.SKYLINE:
+		_tour_guide(ride)
+		return
 	var navigation: String
 	var options := 0
 	if ride.distance < Route.GARDENS_IN:
@@ -205,6 +311,42 @@ func update_ride(ride: Ride) -> void:
 			_route_rows[branch].add_theme_color_override("font_color", Route.BRANCH_COLORS[branch])
 		_shown_lane = lane
 		_shown_options = options
+
+
+func _tour_guide(ride: Ride) -> void:
+	var next := ride.route.next_gate(ride.distance, ride.branch)
+	var fork := next - Route.JUNCTIONS.size()
+	if ride.branch >= Route.Branch.FORGE:
+		var merge: int = Route.FORKS[ride.branch - Route.Branch.FORGE].y
+		_navigation.text = "%s  ·  Merge in %d m" % [Route.BRANCH_NAMES[ride.branch], ceili(merge - ride.distance)]
+	elif fork >= 0:
+		_navigation.text = "J%d  ·  %s  ·  %d m" % [next + 1, Route.gate_name(next), ceili(Route.gate_mark(next) - ride.distance)]
+	else:
+		_navigation.text = "Harbor Terminal  ·  %d m" % ceili(ride.route.finish - ride.distance)
+	_shown_navigation = ""
+	var lane := ride.lane()
+	var key := 30 + next + 10 * Route.district(ride.distance)
+	if _shown_options == key and _shown_branch == ride.branch and lane == _shown_lane:
+		return
+	_shown_options = key
+	_shown_branch = ride.branch
+	_shown_lane = lane
+	var colors: Array[Color] = []
+	var main: Color = Route.LIGHTS[Route.district(ride.distance)]
+	for number in Route.LANES:
+		var path := Route.junction_path(ride.branch, number, next) if fork >= 0 else ride.branch
+		colors.append(main if path == Route.Branch.HARBOR else Route.BRANCH_COLORS[path])
+	_lanes.update_lanes(lane, colors)
+	for row in _route_rows:
+		row.hide()
+	if fork >= 0:
+		var f: Vector4i = Route.FORKS[fork]
+		_route_rows[0].text = "%d–%d   %s" % [f.z, f.w, Route.gate_name(next)]
+		_route_rows[1].text = "Other   Main"
+		_route_rows[0].add_theme_color_override("font_color", Route.BRANCH_COLORS[Route.Branch.FORGE + fork])
+		_route_rows[1].add_theme_color_override("font_color", main)
+		_route_rows[0].show()
+		_route_rows[1].show()
 
 
 func _update_exits(ride: Ride) -> void:
@@ -263,18 +405,24 @@ func _draw_map() -> void:
 
 
 func show_phase(ride: Ride) -> void:
-	_line.text = "Harbor race   /   Loop open" if ride.route.roundabout else "Harbor race   /   Classic"
+	if ride.phase == Ride.Phase.READY:
+		_recorded = false
 	_map.visible = false
+	_preview_pickup(ride)
 	_overlay.visible = ride.phase not in [Ride.Phase.RIDING, Ride.Phase.COUNTDOWN]
 	_update_race(ride)
 	_route_card.visible = ride.phase != Ride.Phase.FINISHED
 	_action.text = "Start race  [Space]"
 	match ride.phase:
 		Ride.Phase.READY:
-			_heading.text = "Race to Harbor"
+			_heading.text = ride.route.course_name if ride.route.tour else "Race to Harbor"
 			var guide := "Lane 1   Join the 3.6 km loop\nLane 7   Exit the loop to Harbor" if ride.route.roundabout else "Lanes 5–6   Gardens at J1\nLanes 2–4   Skyline at J2"
-			var alternate := "Classic" if ride.route.roundabout else "Loop course"
+			var alternate := "Harbor Sprint" if ride.route.tour else ("Classic" if ride.route.roundabout else "Grand Tour")
 			_description.text = "Beat three rivals to Harbor Terminal.\nGreen pills boost your speed.\n\n← / →   Roll a lane. Hold 2 or 3 for more.\n%s\n\nTab  %s    R  Restart    Esc  Pause" % [guide, alternate]
+			if ride.route.tour:
+				_description.text = "Race three rivals through four districts.\n8.24 km     ·     9 junctions\n\n← / →   Roll a lane. Hold 2 or 3 for more.\nGreen builds speed. Gold boosts for 3 s.\nLane 1 joins the loop at J1–J3. 7 exits.\n\nTab  Harbor Sprint     R  Restart     Esc  Pause"
+			if _best_times.has_section_key("times", ride.route.course_name):
+				_description.text += "\nBest   " + Race.clock_text(_best_times.get_value("times", ride.route.course_name))
 		Ride.Phase.PAUSED:
 			_heading.text = "Ride paused"
 			_description.text = "Space or Esc to resume.\nR to return to departure."

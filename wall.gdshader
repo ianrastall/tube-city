@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque;
 
 uniform int selected_lane = 0;
+uniform float finish_mark;
+uniform vec3 entries;
 
 // Analytic coverage keeps the fine lights from flickering as the tube recedes.
 float band(float value, float width, float aa) {
@@ -36,6 +38,31 @@ void fragment() {
 	panel *= 1.0 - 0.50 * band(x - 0.305, 0.005, dx);
 	panel += accent * (0.26 + 0.25 * picked) * band(x - 0.322, 0.006, dx);
 
+	// The integer district and a fractional gate strength share the second UV.
+	float zone = floor(UV2.y * 0.5 + 0.01);
+	float gate = UV2.y - zone * 2.0;
+	if (zone == 1.0) {
+		// Foundry: copper plates, diagonal vents and twin furnace slots.
+		float vent = band(repeat_dist(s + 3.4*x, 1.5), 0.33, ds + 3.4*dx);
+		float apron = band(x - 0.245, 0.05, dx) * band(bay - 3.0, 2.1, ds);
+		panel += vec3(0.067,0.016,0.004) * (1.0 + glow);
+		panel = mix(panel, vec3(0.035,0.023,0.024) + vec3(0.57,0.26,0.07)*vent, apron);
+		panel += vec3(0.98,0.44,0.1) * band(x - 0.36, 0.019, dx) * band(bay - 2.8, 1.3, ds);
+	} else if (zone == 2.0) {
+		// Glacier: interlocking ice facets and long blue running lights.
+		float facet = repeat_dist(s + 12.0*x, 6.0);
+		panel += vec3(0.025,0.15,0.22) * (0.28 + 0.72 * facet / 3.0);
+		panel += vec3(0.16,0.37,0.47) * band(facet, 0.055, ds + 12.0*dx);
+		panel += vec3(0.37,0.85,1.0) * band(x - 0.37, 0.018, dx) * band(bay - 3.0, 2.6, ds);
+	} else if (zone == 3.0) {
+		// Aurora: counter-winding ribbons of light.
+		float violet = repeat_dist(u + s/68.0, 2.0);
+		float rose = repeat_dist(u - s/96.0, 2.0);
+		panel += vec3(0.11,0.01,0.17);
+		panel += vec3(0.18,0.44,0.95) * (0.5 * exp(-violet*6.0) + 0.62 * band(violet,0.022,dx+ds/68.0));
+		panel += vec3(0.98,0.19,0.55) * (0.44 * exp(-rose*7.0) + 0.65 * band(rose,0.027,dx+ds/96.0));
+	}
+
 	// Recessed service channels, continuous twin guide rails and segmented luminaires.
 	panel = mix(panel, vec3(0.009, 0.020, 0.032), band(edge, 0.079, dx));
 	float rail = band(edge - 0.077, 0.009, dx);
@@ -51,6 +78,14 @@ void fragment() {
 	// Mark the selected lane and the approaching exit through bends.
 	float arrow = band(repeat_dist(s + x * 4.5, 8.0), 0.23, ds + dx * 4.5) * band(x, 0.215, dx);
 	panel += COLOR.rgb * (0.10 * picked + UV2.x * 0.95) * arrow;
-	panel += accent * UV2.y * band(repeat_dist(s, 6.0), 0.28, ds);
+	panel += accent * gate * band(repeat_dist(s, 6.0), 0.28, ds);
+	if (zone > 0.0) {
+		float entry = s - entries[int(zone) - 1];
+		panel += (accent + vec3(0.22)) * band(abs(entry - 3.0) - 2.0, 0.38, ds);
+		if (abs(s - finish_mark) < 12.0) {
+			float checker = mod(floor(u * 4.0) + floor(s * 1.5), 2.0);
+			panel = mix(panel, vec3(0.04 + 0.84 * checker), band(s - finish_mark, 2.0, ds));
+		}
+	}
 	ALBEDO = mix(vec3(0.09, 0.17, 0.21), panel, fade);
 }

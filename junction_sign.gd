@@ -35,7 +35,7 @@ func _ready() -> void:
 
 
 func follow(ride: Ride, distance: float, angle: float) -> void:
-	var stop := Route.next_junction(distance)
+	var stop := ride.route.next_gate(distance, ride.branch)
 	var loop := ride.branch == Route.Branch.LOOP
 	if stop < 0 or (not ride.route.roundabout and stop == 2):
 		hide()
@@ -43,7 +43,7 @@ func follow(ride: Ride, distance: float, angle: float) -> void:
 	if not loop and ride.branch != Route.Branch.HARBOR:
 		hide()
 		return
-	var remaining: float = Route.JUNCTIONS[stop] - distance
+	var remaining: float = Route.gate_mark(stop) - distance
 	var lead := clampf(ride.speed * 5.0, 165.0, 285.0)
 	if visible and _stop == stop:
 		lead = 285.0
@@ -99,10 +99,17 @@ func _draw_board() -> void:
 	_panel(Rect2(11, 11, 818, 242), INK, 15)
 	_panel(Rect2(32, 29, 99, 70), MINT, 11)
 	_text("J%d" % (_stop + 1), 32, 81, 46, INK, 99, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Route.STOPS[_stop].to_upper(), 160, 83, 52, WHITE)
+	_text(Route.gate_name(_stop).to_upper(), 160, 83, 52, WHITE)
 	_text("%d m" % _metres, 574, 81, 46, MINT, 226, HORIZONTAL_ALIGNMENT_RIGHT)
 	_face.draw_line(Vector2(32, 120), Vector2(808, 120), Color("#547378"), 3)
-	if _on_loop:
+	if _stop >= Route.JUNCTIONS.size():
+		var index := _stop - Route.JUNCTIONS.size()
+		var f: Vector4i = Route.FORKS[index]
+		var side := Route.Branch.FORGE + index
+		var selected := _lane >= f.z and _lane <= f.w
+		_choice(36, 370, "%d–%d" % [f.z, f.w], Route.BRANCH_NAMES[side], side, selected)
+		_choice(442, 355, "Other", "Main", Route.Branch.HARBOR, not selected)
+	elif _on_loop:
 		_choice(36, 355, str(Route.LEAVE_LANE), "Harbor", Route.Branch.HARBOR, _lane == Route.LEAVE_LANE)
 		_choice(437, 365, "Other", "Loop", Route.Branch.LOOP, _lane != Route.LEAVE_LANE)
 	elif _stop == 2:

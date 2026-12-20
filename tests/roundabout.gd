@@ -105,6 +105,44 @@ func _test_audio(course: Route) -> void:
 	sound.queue_free()
 
 
+func _steer(ride: Ride, target: int) -> void:
+	var delta := wrapi(target - ride.lane(), -4, 4)
+	if delta != 0:
+		ride.roll(signi(delta), absi(delta))
+		if absi(delta) == 4:
+			ride.roll(signi(delta), 1)
+
+
+func _test_tour(game) -> void:
+	var course: Route = game._ride.route
+	game._motor.voice = ""
+	for i in Route.FORKS.size():
+		var fork: Vector4i = Route.FORKS[i]
+		for lane in Route.LANES:
+			var ride := Ride.new(course)
+			ride.phase = Ride.Phase.RIDING
+			ride.speed_level = 3.0
+			ride.speed = 84.0
+			ride.set_grid_lane(lane)
+			ride.distance = fork.x - 140.0
+			game._sign.follow(ride, ride.distance, ride.angle)
+			_check(game._sign.visible and game._sign._stop == i + 3, "Tour sign")
+			game._motor.update(ride)
+			_check(Route.gate_name(i + 3) in game._motor.last_call, "Tour announcement")
+			ride.distance = fork.x - 0.1
+			ride.tick(STEP)
+			var side := lane >= fork.z and lane <= fork.w
+			_check(ride.branch == (Route.Branch.FORGE + i if side else Route.Branch.HARBOR), "Fork lane")
+			if side:
+				while ride.distance < fork.x + 106:
+					ride.tick(STEP)
+				_check((ride.boost_left > 2.9) == (lane == fork.z), "Wrong gold pickup")
+				while ride.distance < fork.y + 1:
+					ride.tick(STEP)
+				_check(ride.branch == Route.Branch.HARBOR and ride.boost_left == 0.0, "Rejoin or boost timeout")
+	game._restart()
+
+
 func _test_race(game) -> void:
 	var race = game._race
 	var player = game._ride
@@ -119,7 +157,9 @@ func _test_race(game) -> void:
 	for i in 260:
 		game._physics_process(STEP)
 	_check(player.phase == Ride.Phase.RIDING and player.seconds == 0, "Bad start signal")
-	for i in 8500:
+	var tour: bool = player.route.tour
+	var fork_index := 0
+	for i in (45000 if tour else 8500):
 		if player.crossed(164.0):
 			player.roll(-1, 1)
 		if player.crossed(270.0):
@@ -128,6 +168,20 @@ func _test_race(game) -> void:
 			player.roll(1, 3)
 		if player.crossed(948.0):
 			player.roll(1, 1)
+		if tour and player.crossed(1560.0):
+			_steer(player, 7)
+		if tour and fork_index < Route.FORKS.size():
+			var f: Vector4i = Route.FORKS[fork_index]
+			if player.crossed(f.x - 130):
+				_steer(player, f.z)
+			if player.crossed(f.x + 130):
+				_steer(player, f.w)
+			if player.crossed(f.x + 245):
+				_steer(player, f.w + 2)
+			if player.crossed(f.y):
+				fork_index += 1
+		if tour and player.crossed(7850):
+			_steer(player, 1)
 		if i == 150:
 			game._action()
 			var before: float = race.riders[1].distance
@@ -138,7 +192,9 @@ func _test_race(game) -> void:
 		if player.phase == Ride.Phase.FINISHED:
 			break
 	_check(player.phase == Ride.Phase.FINISHED and race.order()[0] == 0, "Boost run should win")
-	for i in 4000:
+	for i in 18000:
+		if race.riders.all(func(r): return r.phase == Ride.Phase.FINISHED):
+			break
 		game._physics_process(STEP)
 	var results := PackedStringArray()
 	var time := 0.0
@@ -147,10 +203,17 @@ func _test_race(game) -> void:
 		_check(rider.phase == Ride.Phase.FINISHED and rider.seconds >= time, "Race order")
 		time = rider.seconds
 		results.append("%s %.2fs" % [race.NAMES[index], time])
-	print("Boost run ", ", ".join(results))
-	_check(race.riders[1].chosen_branch == Route.Branch.SKYLINE, "Kite missed Skyline")
-	_check(race.riders[2].chosen_branch == Route.Branch.GARDENS, "Nova missed Gardens")
-	_check(race.riders[3].chosen_branch == Route.Branch.HARBOR, "Flint missed Harbor")
+	print(player.route.course_name, " ", ", ".join(results))
+	if tour:
+		_check(player.finish_speed > 100.0, "Braking before the line")
+		_check(fork_index == 6 and player.chosen_branch == Route.Branch.EXPRESS, "Missed tour gates")
+		_check(race.riders[1].chosen_branch == Route.Branch.FROST, "Kite missed Frost")
+		_check(race.riders[2].chosen_branch == Route.Branch.PRISM, "Nova missed Prism")
+		_check(race.riders[3].chosen_branch == Route.Branch.EXPRESS, "Flint missed Express")
+	else:
+		_check(race.riders[1].chosen_branch == Route.Branch.SKYLINE, "Kite missed Skyline")
+		_check(race.riders[2].chosen_branch == Route.Branch.GARDENS, "Nova missed Gardens")
+		_check(race.riders[3].chosen_branch == Route.Branch.HARBOR, "Flint missed Harbor")
 	game._action()
 	_check(game._ride.phase == Ride.Phase.COUNTDOWN and race.riders[1].seconds == 0, "Replay failed")
 	game._restart()
@@ -178,6 +241,21 @@ func _test_scene() -> void:
 	root.add_child(game)
 	await process_frame
 	_check(game._ride.route.roundabout, "Roundabout missing")
+	_check(game._ride.route.tour, "Expected Grand Tour")
+	var preview := Ride.new(game._ride.route)
+	preview.phase = Ride.Phase.RIDING
+	preview.distance = 1988
+	preview.branch = Route.Branch.FORGE
+	game._hud.update_ride(preview)
+	_check("Boost" in game._hud._pickup.text and "Lane 5" in game._hud._pickup.text, "Gold preview")
+	preview.distance = 1900
+	preview.branch = Route.Branch.HARBOR
+	game._hud.update_ride(preview)
+	_check("exit" in game._hud._pickup.text, "Preview leaked across a fork")
+	_test_tour(game)
+	_test_race(game)
+	game._switch_course()
+	_check(game._ride.route.roundabout and not game._ride.route.tour, "Expected Harbor Sprint")
 	_test_signs(game)
 	_test_race(game)
 	var tab := InputEventKey.new()
@@ -196,5 +274,5 @@ func _test_scene() -> void:
 	game.queue_free()
 	await process_frame
 	await create_timer(0.25).timeout
-	print("15 direct rides, 9 loop combinations, both races, signs, audio, course switch and restart: %d failures" % failures)
+	print("15 direct rides, 9 loop combinations, 48 fork lanes, three races, signs, audio, course switch and restart: %d failures" % failures)
 	quit(1 if failures else 0)

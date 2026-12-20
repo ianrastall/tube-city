@@ -5,7 +5,8 @@ const WALL = preload("res://wall.gdshader")
 const RING_STEP := 2.0
 const SEGMENTS_PER_LANE := 6
 const START := -2.0
-const END := Route.FINISH + 20.0
+const CHUNK := 192.0
+var _route: Route
 
 var _roundabout := false
 var _wall := ShaderMaterial.new()
@@ -16,13 +17,20 @@ var _chevron_meshes: Array[ArrayMesh] = []
 
 
 func build(route: Route) -> void:
+	_route = route
 	_roundabout = route.roundabout
 	_wall.shader = WALL
-	_add_shell(route, Route.Branch.HARBOR, START, END)
+	_wall.set_shader_parameter("finish_mark", route.finish)
+	_wall.set_shader_parameter("entries", Vector3(Route.SECTORS[1], Route.SECTORS[2], Route.SECTORS[3]))
+	_add_shell(route, Route.Branch.HARBOR, START, route.finish + (Route.RUNOUT if route.tour else 0.0) + 20.0)
 	_add_shell(route, Route.Branch.GARDENS, Route.GARDENS_IN, Route.GARDENS_OUT)
 	_add_shell(route, Route.Branch.SKYLINE, Route.SKYLINE_IN, Route.SKYLINE_OUT)
 	if _roundabout:
 		_add_shell(route, Route.Branch.LOOP, 0.0, Route.LAP)
+	if route.tour:
+		for i in Route.FORKS.size():
+			var fork: Vector4i = Route.FORKS[i]
+			_add_shell(route, Route.Branch.FORGE + i, fork.x, fork.y)
 	_build_pills(route)
 
 
@@ -40,9 +48,18 @@ func reset_pills() -> void:
 
 
 func _add_shell(route: Route, branch: int, start: float, end: float) -> void:
+	# Short meshes let Godot cull distant parts of the closed course.
+	while start < end:
+		var stop := minf(start + CHUNK, end)
+		_build_chunk(route, branch, start, stop)
+		start = stop
+
+
+func _build_chunk(route: Route, branch: int, start: float, end: float) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ring_count := ceili((end - start) / RING_STEP)
+	var emitted := 0
 	for ring in range(ring_count):
 		var start_s := lerpf(start, end, float(ring) / ring_count)
 		var end_s := lerpf(start, end, float(ring + 1) / ring_count)
@@ -52,12 +69,22 @@ func _add_shell(route: Route, branch: int, start: float, end: float) -> void:
 		var mid := route.frame(mid_s, branch)
 		var near_start: Array[Transform3D] = []
 		var near_end: Array[Transform3D] = []
-		# Only the loop extends beyond the end of the main line.
-		if mid_s < END:
+		var nearby: Array = []
+		if mid_s < Route.FINISH:
+			nearby = [Route.Branch.HARBOR, Route.Branch.GARDENS, Route.Branch.SKYLINE]
+			if _roundabout:
+				nearby.append(Route.Branch.LOOP)
+		elif route.tour and branch != Route.Branch.LOOP:
+			for i in Route.FORKS.size():
+				var f: Vector4i = Route.FORKS[i]
+				if mid_s > f.x and mid_s < f.y:
+					nearby = [Route.Branch.HARBOR, Route.Branch.FORGE + i]
+					break
+		if not nearby.is_empty():
 			var trunk := route.center(mid_s, Route.Branch.HARBOR)
 			if branch != Route.Branch.HARBOR and mid.origin.distance_to(trunk) < 0.005:
 				continue
-			for other in range(4 if _roundabout else 3):
+			for other in nearby:
 				if other == branch:
 					continue
 				var other_center := route.center(mid_s, other)
@@ -73,17 +100,26 @@ func _add_shell(route: Route, branch: int, start: float, end: float) -> void:
 			var guide := Vector2(1.0 - smoothstep(45.0, 115.0, lead), 0.0)
 			if _roundabout:
 				guide.y = 1.0 - smoothstep(10.0, 21.0, lead)
-			for segment in range(SEGMENTS_PER_LANE):
+			if route.tour and branch != Route.Branch.LOOP:
+				guide.y += 2.0 * Route.district(mid_s)
+			# Share the two vertices at each division across adjacent triangles.
+			var base := (emitted * Route.LANES + lane) * (SEGMENTS_PER_LANE + 1) * 2
+			for segment in range(SEGMENTS_PER_LANE + 1):
 				var a := float(lane) - 0.5 + float(segment) / SEGMENTS_PER_LANE
-				var b := a + 1.0 / SEGMENTS_PER_LANE
 				_vertex(surface, first, a, start_s, tint, guide, near_start)
 				_vertex(surface, second, a, end_s, tint, guide, near_end)
-				_vertex(surface, first, b, start_s, tint, guide, near_start)
-				_vertex(surface, first, b, start_s, tint, guide, near_start)
-				_vertex(surface, second, a, end_s, tint, guide, near_end)
-				_vertex(surface, second, b, end_s, tint, guide, near_end)
+				if segment != SEGMENTS_PER_LANE:
+					var v := base + segment * 2
+					surface.add_index(v)
+					surface.add_index(v + 1)
+					surface.add_index(v + 2)
+					surface.add_index(v + 2)
+					surface.add_index(v + 1)
+					surface.add_index(v + 3)
 
-	surface.index()
+		emitted += 1
+	if emitted == 0:
+		return
 	var shell := MeshInstance3D.new()
 	shell.mesh = surface.commit()
 	shell.material_override = _wall
@@ -93,13 +129,17 @@ func _add_shell(route: Route, branch: int, start: float, end: float) -> void:
 
 func _lane_tint(branch: int, lane: int, distance: float) -> Color:
 	var tint: Color = Route.BRANCH_COLORS[branch]
-	var next := Route.next_junction(distance)
+	var next := _route.next_gate(distance, branch)
 	if _roundabout and (branch == Route.Branch.LOOP or (branch == Route.Branch.HARBOR and next >= 0)):
 		tint = Route.BRANCH_COLORS[Route.junction_path(branch, lane, next)]
 	elif branch == Route.Branch.HARBOR and distance < Route.SKYLINE_IN:
 		var destination := Route.lane_destination(lane)
 		if destination != Route.Branch.GARDENS or distance < Route.GARDENS_IN:
 			tint = Route.BRANCH_COLORS[destination]
+	if _route.tour and branch != Route.Branch.LOOP and distance >= Route.SECTORS[1]:
+		var district := Route.district(distance)
+		if branch == Route.Branch.HARBOR and (next < 0 or Route.junction_path(branch, lane, next) == branch):
+			tint = Route.LIGHTS[district]
 	return tint
 
 
@@ -107,9 +147,9 @@ func _lead(branch: int, lane: int, distance: float) -> float:
 	if branch != Route.Branch.HARBOR and branch != Route.Branch.LOOP:
 		return INF
 	if _roundabout:
-		var next := Route.next_junction(distance)
+		var next := _route.next_gate(distance, branch)
 		if next >= 0 and Route.junction_path(branch, lane, next) != branch:
-			return Route.JUNCTIONS[next] - distance
+			return Route.gate_mark(next) - distance
 	elif Route.lane_destination(lane) == Route.Branch.GARDENS and distance < Route.GARDENS_IN:
 		return Route.GARDENS_IN - distance
 	elif Route.lane_destination(lane) == Route.Branch.SKYLINE and distance < Route.SKYLINE_IN:
@@ -143,7 +183,7 @@ func _build_pills(route: Route) -> void:
 		_pill_materials.append(material)
 		_chevron_meshes.append(_make_chevron(material))
 
-	for item: Vector4i in Route.PILLS:
+	for item: Vector4i in route.pills:
 		if item.y == Route.Branch.LOOP and not _roundabout:
 			continue
 		var pill := Node3D.new()

@@ -57,16 +57,19 @@ func update(ride: Ride) -> void:
 	if not loop and ride.branch != Route.Branch.HARBOR:
 		_called = -1
 		return
-	var next := Route.next_junction(ride.distance)
+	var next := ride.route.next_gate(ride.distance, ride.branch)
 	if next < 0 or (not ride.route.roundabout and next == 2):
 		_called = -1
 		return
-	var key := next + (3 if loop else 0)
-	var remaining: float = Route.JUNCTIONS[next] - ride.distance
+	var key := next + (10 if loop else 0)
+	var remaining: float = Route.gate_mark(next) - ride.distance
 	if _called == key or remaining > maxf(140.0, ride.speed * 5.5):
 		return
 	_called = key
-	if loop:
+	if next >= Route.JUNCTIONS.size():
+		var f: Vector4i = Route.FORKS[next - Route.JUNCTIONS.size()]
+		last_call = "%s. Lanes %s and %s." % [Route.gate_name(next), Route.WORDS[f.z], Route.WORDS[f.w]]
+	elif loop:
 		last_call = Route.STOPS[next] + ". Lane seven for Harbor."
 	elif not ride.route.roundabout:
 		last_call = "Gardens, lanes five and six." if next == 0 else "Skyline, lanes two through four."

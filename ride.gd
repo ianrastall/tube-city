@@ -14,6 +14,8 @@ var previous_distance := 0.0
 var angle := 0.0
 var previous_angle := 0.0
 var speed := 0.0
+var finish_speed := 0.0
+var boost_left := 0.0
 var speed_level := 1.0
 var multiplier := 1
 var score := 0.0
@@ -34,7 +36,7 @@ var _roll_time := 0.0
 
 func _init(course: Route) -> void:
 	route = course
-	collected.resize(Route.PILLS.size())
+	collected.resize(route.pills.size())
 
 
 func set_grid_lane(number: int) -> void:
@@ -66,11 +68,13 @@ func tick(dt: float) -> int:
 		var progress := _roll_time / _roll_duration
 		angle = lerpf(_roll_start, _roll_target, smoothstep(0.0, 1.0, progress))
 
+	boost_left = maxf(0.0, boost_left - dt)
+	var target := speed_level + (0.8 if boost_left > 0.0 else 0.0)
 	var response := 1.2 if speed < BASE_SPEED * 0.6 else 5.0
-	speed = lerpf(speed, BASE_SPEED * speed_level, minf(1.0, dt * response))
+	speed = lerpf(speed, BASE_SPEED * target, minf(1.0, dt * response))
 	var on_loop := branch == Route.Branch.LOOP
-	if not on_loop:
-		speed = minf(speed, sqrt(14.0 * (Route.FINISH - distance)))
+	if not on_loop and not route.tour:
+		speed = minf(speed, sqrt(14.0 * (route.finish - distance)))
 	var metres := speed * dt
 	distance += metres / route.tangent(distance, branch).length()
 	seconds += dt
@@ -88,7 +92,7 @@ func tick(dt: float) -> int:
 		if crossed(Route.JUNCTIONS[arc]):
 			_paid_arcs[arc] = true
 	else:
-		distance = minf(Route.FINISH, distance)
+		distance = minf(route.finish, distance)
 		if distance > _furthest:
 			fresh = metres * (distance - maxf(previous_distance, _furthest)) / (distance - previous_distance)
 			_furthest = distance
@@ -96,34 +100,40 @@ func tick(dt: float) -> int:
 
 	var active_lane := lane()
 	if route.roundabout and (branch == Route.Branch.HARBOR or on_loop):
-		for i in Route.JUNCTIONS.size():
-			if crossed(Route.JUNCTIONS[i]):
-				branch = Route.junction_path(branch, active_lane, i)
-				if branch == Route.Branch.LOOP:
-					used_loop = true
-				elif branch != Route.Branch.HARBOR:
-					chosen_branch = branch
-				break
+		var gate := route.next_gate(previous_distance, branch)
+		if gate >= 0 and crossed(Route.gate_mark(gate)):
+			branch = Route.junction_path(branch, active_lane, gate)
+			if branch == Route.Branch.LOOP:
+				used_loop = true
+			elif branch != Route.Branch.HARBOR:
+				chosen_branch = branch
 	elif not route.roundabout and branch == Route.Branch.HARBOR:
 		var side := Route.lane_destination(active_lane)
 		if (crossed(Route.GARDENS_IN) and side == Route.Branch.GARDENS) or (crossed(Route.SKYLINE_IN) and side == Route.Branch.SKYLINE):
 			branch = side
 			chosen_branch = branch
+	if branch >= Route.Branch.FORGE and crossed(Route.FORKS[branch - Route.Branch.FORGE].y):
+		branch = Route.Branch.HARBOR
 	if (branch == Route.Branch.GARDENS and crossed(Route.GARDENS_OUT)) or (branch == Route.Branch.SKYLINE and crossed(Route.SKYLINE_OUT)):
 		branch = Route.Branch.HARBOR
 
-	if branch != Route.Branch.LOOP and Route.FINISH - distance < 0.05:
-		distance = Route.FINISH
+	var end_margin := 0.0 if route.tour else 0.05
+	if branch != Route.Branch.LOOP and route.finish - distance <= end_margin:
+		finish_speed = speed
+		distance = route.finish
 		speed = 0.0
 		phase = Phase.FINISHED
 
-	# A return to an earlier gate can put any missed pill ahead again.
-	for i in Route.PILLS.size():
-		var item: Vector4i = Route.PILLS[i]
-		if not collected[i] and item.y == branch and item.z == active_lane and crossed(item.x):
-			_apply_pill(item.w)
-			collected[i] = 1
-			return i
+	# Include every crossed bucket, including on the inside of a tight bend.
+	if floori(previous_distance) == floori(distance):
+		return -1
+	for bucket in range(floori((floorf(previous_distance) + 1.0) / 64.0), floori(distance / 64.0) + 1):
+		for i in route.pill_groups.get(bucket, []):
+			var item: Vector4i = route.pills[i]
+			if not collected[i] and item.y == branch and item.z == active_lane and crossed(item.x):
+				_apply_pill(item.w)
+				collected[i] = 1
+				return i
 	return -1
 
 
@@ -141,3 +151,6 @@ func _apply_pill(kind: int) -> void:
 			multiplier = mini(POINTS_CAP, multiplier * 2)
 		Route.Pill.RESET:
 			speed_level = 1.0
+			boost_left = 0.0
+		Route.Pill.BOOST:
+			boost_left = 3.0

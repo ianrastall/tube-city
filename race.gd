@@ -13,6 +13,9 @@ const PLANS := [
 	[[16, 1], [57, 0], [118, 1], [210, 0], [474, 7], [589, 0], [740, 7], [890, 0], [1010, 7], [1152, 0], [1380, 7]],
 ]
 
+# Zero follows the main line. One takes the alternate, two targets a main-line boost.
+const STRATEGIES := [[1, 2, 2, 1, 0, 2], [2, 1, 1, 0, 1, 0], [0, 2, 0, 2, 2, 1]]
+var _plans := []
 var riders: Array[Ride] = []
 var countdown := 3.0
 var _moves := [0, 0, 0]
@@ -20,6 +23,9 @@ var _craft: Array[Node3D] = []
 
 
 func reset(player: Ride) -> void:
+	_plans = PLANS.duplicate(true)
+	if player.route.tour:
+		_plan_tour()
 	riders = [player]
 	countdown = 3.0
 	for i in PLANS.size():
@@ -37,6 +43,33 @@ func reset(player: Ride) -> void:
 	draw_riders(1.0)
 
 
+func _plan_tour() -> void:
+	for i in PLANS.size():
+		var plan: Array = _plans[i]
+		if i == 1:
+			plan.insert(0, [15, 0])
+			plan[1] = [105, 7]
+		plan.append([1455, 0])
+		if i == 0:
+			plan.append([1560, 7])
+		for j in Route.FORKS.size():
+			var f: Vector4i = Route.FORKS[j]
+			var aim: int = Route.MAIN_LINES[j]
+			var step := 1 if j % 2 == 0 else -1
+			match STRATEGIES[i][j]:
+				1:
+					plan.append_array([[f.x - 160, f.z], [f.x + 128, f.w],
+						[f.x + 265, wrapi(f.w + 2, 0, 8)], [f.y - 70, 0]])
+				2:
+					plan.append_array([[f.x - 125, aim], [f.x + 115, aim + step],
+						[f.x + 355, aim], [f.y - 60, 0]])
+				_:
+					plan.append_array([[f.x - 122, 0], [f.x + 218, 1], [f.x + 512, aim]])
+			plan.append([f.y + 25, (j + 2) % 8])
+		if i != 2:
+			plan.append([7925, 1])
+
+
 func tick(dt: float) -> void:
 	var player := riders[0]
 	if player.phase == Ride.Phase.COUNTDOWN:
@@ -50,10 +83,12 @@ func tick(dt: float) -> void:
 	for i in PLANS.size():
 		var rival := riders[i + 1]
 		var step: int = _moves[i]
-		if step < PLANS[i].size() and rival.distance >= PLANS[i][step][0]:
-			var delta := wrapi(int(PLANS[i][step][1]) - rival.lane(), -4, 4)
+		if step < _plans[i].size() and rival.distance >= _plans[i][step][0]:
+			var delta := wrapi(int(_plans[i][step][1]) - rival.lane(), -4, 4)
 			if delta:
 				rival.roll(signi(delta), absi(delta))
+				if absi(delta) == 4:
+					rival.roll(signi(delta), 1)
 			_moves[i] += 1
 		rival.tick(dt)
 
@@ -74,7 +109,7 @@ func draw_riders(fraction: float) -> void:
 		craft.visible = not overlap and rival.phase != Ride.Phase.FINISHED
 
 
-func _progress(rider: Ride) -> float:
+func progress(rider: Ride) -> float:
 	# Beyond Docks the loop heads back toward Gardens, away from the finish.
 	if rider.branch == Route.Branch.LOOP and rider.distance >= Route.JUNCTIONS[-1]:
 		return rider.distance - Route.LAP
@@ -88,7 +123,7 @@ func _ahead(a: int, b: int) -> bool:
 		return first.seconds < second.seconds
 	if first.phase == Ride.Phase.FINISHED or second.phase == Ride.Phase.FINISHED:
 		return first.phase == Ride.Phase.FINISHED
-	return _progress(first) > _progress(second)
+	return progress(first) > progress(second)
 
 
 func order() -> Array:

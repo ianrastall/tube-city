@@ -18,7 +18,7 @@ func build(route: Route) -> void:
 	sun.light_energy = 0.7
 	add_child(sun)
 
-	var finish := route.frame(Route.FINISH + 7.0, Route.Branch.HARBOR)
+	var finish := route.frame(route.finish + (Route.RUNOUT if route.tour else 0.0) + 7.0, Route.Branch.HARBOR)
 	var wall := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(9, 9, 0.5)

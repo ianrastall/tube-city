@@ -7,7 +7,7 @@ const Scenery = preload("res://harbor_scenery.gd")
 const Hud = preload("res://hud.gd")
 
 var _scenery := Scenery.new()
-var _route := Route.new()
+var _route := Route.new(true, true)
 var _ride := Ride.new(_route)
 var _tube := Tube.new()
 var _race := preload("res://race.gd").new()
@@ -38,7 +38,8 @@ func _ready() -> void:
 	add_child(_motor)
 	add_child(_chime)
 	_tones = [
-		_tone(520.0, 790.0), _tone(520.0, 360.0), _tone(650.0, 965.0), _tone(470.0, 470.0)]
+		_tone(520.0, 790.0), _tone(520.0, 360.0), _tone(650.0, 965.0), _tone(470.0, 470.0),
+		_tone(420.0, 1320.0, 0.32)]
 	_junction_chime = _tone(280.0, 440.0, 0.36)
 	add_child(_race)
 	_race.reset(_ride)
@@ -61,7 +62,12 @@ func _build_track() -> void:
 func _switch_course() -> void:
 	_scenery.queue_free()
 	_tube.queue_free()
-	_route = Route.new(not _route.roundabout)
+	if _route.tour:
+		_route = Route.new(true)
+	elif _route.roundabout:
+		_route = Route.new(false)
+	else:
+		_route = Route.new(true, true)
 	_scenery = Scenery.new()
 	_tube = Tube.new()
 	_build_track()
@@ -80,18 +86,26 @@ func _physics_process(delta: float) -> void:
 	var previous_phase := _ride.phase
 	var collected := _ride.tick(delta)
 	if collected >= 0:
-		var item: Vector4i = Route.PILLS[collected]
+		var item: Vector4i = _route.pills[collected]
 		_tube.collect(collected)
 		var detail := "%s  ·  %.1f× speed" % [Route.PILL_NAMES[item.w], _ride.speed_level]
+		if item.w == Route.Pill.BOOST:
+			detail = "Boost   +0.8×   ·   3 seconds"
 		if item.w == Route.Pill.POINTS:
 			detail = "Points  ·  %d× multiplier" % _ride.multiplier
 		_notify(detail, Route.PILL_COLORS[item.w], _tones[item.w])
 	elif previous_branch != _ride.branch:
 		var detail := "Taking %s" % Route.BRANCH_NAMES[_ride.branch]
 		if _ride.branch == Route.Branch.HARBOR:
-			detail = "Rejoined Harbor"
+			detail = "Back on the main line" if _ride.distance > Route.FINISH else "Rejoined Harbor"
 		_notify(detail, Route.BRANCH_COLORS[_ride.branch], _junction_chime)
 		_hud_left = 0.0
+	elif _route.tour and _ride.branch != Route.Branch.LOOP:
+		var district := Route.district(_ride.distance)
+		if district > 0 and _ride.crossed(Route.SECTORS[district]):
+			_notify("Entering " + Route.DISTRICTS[district], Route.LIGHTS[district], _junction_chime)
+		elif _ride.crossed(_route.finish - 500):
+			_notify("Final 500 m", Hud.ACCENT, _junction_chime)
 	var lane := _ride.lane()
 	if lane != _displayed_lane:
 		_tube.select_lane(lane)
@@ -199,6 +213,10 @@ func _draw_camera(fraction: float) -> void:
 	var angle := lerpf(_ride.previous_angle, _ride.angle, fraction)
 	if _ride.phase == Ride.Phase.FINISHED:
 		angle = lerp_angle(angle, 0.0, smoothstep(0.0, 0.85, _arrival_seconds))
+		if _route.tour:
+			# Coast into the station after the race clock has stopped.
+			var t := minf(1.0, _arrival_seconds * _ride.finish_speed / (2.0 * Route.RUNOUT))
+			distance += Route.RUNOUT * t * (2.0 - t)
 	_sign.follow(_ride, distance, angle)
 	var frame := _route.frame(distance, _ride.branch)
 	var outward := Route.radial(frame.basis, angle)
