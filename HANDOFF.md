@@ -1,6 +1,16 @@
-# Tube City · Grand Tour
+# Tube City · The White Line 0.6.0
 
-The Godot project now lives at the repository root. See [README.md](README.md) for build commands and [docs/titania-exceptions.md](docs/titania-exceptions.md) for the edition-specific tooling. The original desktop game is preserved at v0.9.1. The solo Godot release is preserved under godot/ at harbor-v0.1.0.
+Open project.godot in Godot 4.8 and press F5. The Windows preset embeds the White Line scene, its scripts and shaders, and the shared route definitions. See [README.md](README.md) for the build and test commands and [docs/titania-exceptions.md](docs/titania-exceptions.md) for the Godot tooling.
+
+## Windows x64 verification
+
+The fixed 120 Hz suite passed 8,400 flight checks across 28 incoming paths, 100 lanes and three forward speeds (50, 650 and 1,800 m/s). It checked the computed endpoint, maximum rise, lane at touchdown and forward speed. All three planned drives visited their four stops, and Free drive reached the terminal. The suite also checked pausing in flight, numeric lane entry, steering, route changes and the Circle seam.
+
+The portable and installed executables matched the tested release export by SHA-256. Three sequential headless launches of the unpacked Windows release through eight frames and exit took 1.94 s, 0.64 s and 0.64 s with the default engine thread settings. The temporary per-user installation created the expected Start shortcut. Its target ran for 12 rendered frames on a GTX 1660 Ti with Godot’s compatibility renderer. Uninstall removed the shortcut, program and registration.
+
+## Grand Tour release history
+
+The Grand Tour scene remains at harbor.tscn. Use the grand-tour-v0.4.0 tag for its original release project and packaging settings.
 
 ## Race verification
 

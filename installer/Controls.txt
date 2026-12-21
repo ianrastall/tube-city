@@ -1,46 +1,31 @@
-Tube City - Grand Tour 0.4.0
+Tube City - The White Line 0.6.0
 Windows x64 / Godot 4.8
 
-Run TubeCityGrandTour.exe. Press Space to start the countdown, pause or resume.
-Beat Kite, Nova and Flint to Harbor Terminal. The fastest time wins.
-Points are a separate challenge. Each racer has independent pickups.
-Watch for signs inside the tube showing the lane choices at each junction.
-Left and Right roll one lane. Hold 2 or 3 with an arrow to roll farther.
-R returns to departure. Tab switches courses there. F11 toggles full screen.
+Run TubeCityWhiteLine.exe. Press Tab at departure to choose Garden Line,
+Sky Line, Circle Line or Free drive. Press Space to start.
 
-Grand Tour
-Race 49.44 km across six legs to Harbor Terminal. Each leg begins with
-three entrances to one 3.6 km roundabout, then six forks. At a loop sign,
-lane 1 joins from the main line and lane 7 exits from the loop.
-Lane 0 always follows the current tube. The clock runs on extra laps.
+Up / Down       Raise or lower cruising speed
+Left / Right    Move one lane, or hold to keep moving
+00-99           Type a target lane using the number row or keypad
+Space           Pause or resume
+R               Return to departure
+H               Hide or show instruments
+M               Mute or restore the motor
+F11             Toggle full screen
 
-Leg       Loop junctions     Forks
-Harbor    J1-J3              J4-J9
-Delta     J10-J12            J13-J18
-Magma     J19-J21            J22-J27
-Reef      J28-J30            J31-J36
-Summit    J37-J39            J40-J45
-Metro     J46-J48            J49-J54
+The entire inside of the tube is the road. You can cross from lane 99 to
+lane 00. The number display shows your current lane and your target.
 
-Gold adds 0.8x speed for three seconds, even at the usual 3x limit.
-The lane display previews the next pickup on your stretch. Each bypass
-after a roundabout offers two gold boosts and rejoins the main line.
+Watch the colors and the junction sign. The lane you reach at the edge
+selects the exit. The craft jumps automatically. Changes made in flight
+take effect on landing. Slow down early if you need more time to steer.
 
-Tab at the grid cycles through Grand Tour, City Dash (the previous
-8.24 km course), Harbor Sprint and Classic. Both short courses run
-1.57 km. Classic skips the loop. Each course saves your best time.
+For a first trip, choose Garden Line. Type 70 for Gardens, 75 for Forge,
+15 for Frost and 60 for Express. Stay clear of other exits along the way.
+On the Circle, lanes 70-79 take you back to the main line. Staying on
+the Circle past the third exit takes you around again.
 
-Harbor roundabout
-At Gardens, Skyline or Docks, roll into lane 1 on Harbor to join the
-same 3.6 km loop. Stay in any lane except 7 to keep circling. At any
-junction, lane 7 takes you back to Harbor. Lane 0 follows the current tube.
-
-On Harbor, lanes 5 and 6 take the Gardens branch at the first junction.
-Lanes 2, 3 and 4 take Skyline at the second. Both merge back into Harbor.
-Green speeds you up, blue slows you down, red doubles your points multiplier
-and purple resets speed. Missed pills remain on the next lap.
-
-The announcer uses an installed English Windows voice. Without one,
-the junction map and the lane guide still work.
+The terminal shows how many of the four planned stops you visited.
+Free drive has no required stops. Press Space at the terminal to return.
 
 https://github.com/ianrastall/tube-city

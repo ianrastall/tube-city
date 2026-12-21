@@ -1,120 +1,86 @@
-# Tube City · Grand Tour
+# Tube City · The White Line
 
-Race Kite, Nova and Flint to Harbor Terminal through an enclosed, eight-lane tube. Roll around the wall to collect boosts and line up with exits. Your lane at each junction decides where you go.
+Drive a hovercraft around the inside of a 400-metre-wide ceramic tube. All 100 lanes are drivable, including the ones overhead. Follow the colored tiles to your next stop or choose **Free drive** and explore. There are no other drivers, pickups or speed boosts.
 
-**Grand Tour 0.4.0** extends the race to 49.44 km, with 54 junctions and six optional roundabouts. For a shorter race, choose **City Dash** to ride the 8.24 km course from 0.3.0.
+**[Windows installer](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.6.0/TubeCityWhiteLineSetup.exe)** · **[Portable ZIP](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.6.0/TubeCityWhiteLine-Windows-x64.zip)** · [Release notes for 0.6.0](https://github.com/ianrastall/tube-city/releases/tag/white-line-v0.6.0)
+
+![The Gardens junction in The White Line. Green tiles lead to Gardens on the left, blue to the main line and amber to the Circle on the right.](docs/white-line.png)
 
 ## Play on Windows x64
 
-**[Download the installer](https://github.com/ianrastall/tube-city/releases/download/grand-tour-v0.4.0/TubeCityGrandTourSetup.exe)** · **[Download the portable ZIP](https://github.com/ianrastall/tube-city/releases/download/grand-tour-v0.4.0/TubeCityGrandTour-Windows-x64.zip)** · [Release notes for 0.4.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.4.0)
+- **Installer** — Run `TubeCityWhiteLineSetup.exe`, then open **Tube City - The White Line** from Start. Setup upgrades earlier Godot editions for the current user.
+- **Portable** — Extract `TubeCityWhiteLine-Windows-x64.zip` and run `TubeCityWhiteLine.exe`. Choose this to keep Grand Tour installed alongside The White Line.
 
-- **Installer** — Run `TubeCityGrandTourSetup.exe`, then open **Tube City - Grand Tour** from Start. Setup upgrades earlier Godot installations.
-- **Portable** — Extract the ZIP and run `TubeCityGrandTour.exe`. Choose this option to leave an existing installation in place.
+Both downloads are unsigned.
 
-Both Windows downloads are unsigned.
+## Your first jump
 
-![Approaching Shoal at J29 on the Reef loop. Lane 7 rejoins the main route.](docs/grand-tour.png)
+Leave **Garden Line** selected. Type **70**, then press **Space** to depart. The craft rolls toward the green tiles. Watch the lane number change as you move around the wall.
 
-## Start a race
+At the first junction, lanes **70–79** lead to Gardens, **20–29** lead to the Circle, and the rest follow the main line. Your actual lane at takeoff determines the destination. Slow down before the edge if you need more time to get across.
 
-Press **Space** to start the countdown. The first rider across the line wins. Score is a separate challenge. Press **Tab** on the grid to switch courses.
+The craft jumps the 1.2 km gap automatically. Its speed determines the flight time, and local gravity pulls it back toward the same lane in the receiving tube. The blue panel shows how long until touchdown. You can queue your next lane or speed change while airborne.
 
-| Course | Distance | Route |
-| --- | --- | --- |
-| **Grand Tour** | 49.44 km | Six legs, 54 junctions and six optional 3.6 km roundabouts |
-| **City Dash** | 8.24 km | Nine junctions through Harbor, Foundry, Glacier and Aurora |
-| **Harbor Sprint** | 1.57 km | Gardens, Skyline and access to the shared loop |
-| **Classic** | 1.57 km | Gardens and Skyline only |
+## Controls
 
-### Controls
-
-| Control | Action |
+| Key | Action |
 | --- | --- |
-| Space | Start a race, pause, resume or race again |
-| Left / Right | Roll one lane |
-| Hold 2 or 3 and press an arrow | Roll two or three lanes |
-| R | Return to the grid |
-| Tab at the grid | Cycle through Grand Tour, City Dash, Harbor Sprint and Classic |
-| Esc | Pause or resume |
+| Tab at departure | Cycle through three planned routes and Free drive |
+| Space | Depart, pause, resume or return from the terminal |
+| Up / Down | Increase or decrease cruising speed |
+| Left / Right | Move one lane or hold to keep steering |
+| 00–99 | Select a lane using the number row or keypad |
+| Backspace | Cancel a partially entered lane number |
+| H | Hide or show the instruments |
+| M | Mute or restore the motor |
+| R | Return to departure |
 | F11 | Toggle full screen |
 
-Each rival follows a different line and collects its own pills. You can pass through other riders. Green increases speed by 0.5× up to 3×. Blue reduces speed by 0.5× down to 1×. Purple resets speed to 1×. Red doubles the points multiplier up to 32×.
+## Plan a route
 
-Gold adds 0.8× for three seconds, even at the 3× cruising limit. Purple also cancels a gold boost. The progress strip shows you in white, Kite in orange, Nova in violet and Flint in red. The lane display previews the next pickup on your stretch. Best times are saved separately for each course in `user://best_times.cfg`.
+Each planned drive has four stops on the way to Harbor Terminal. The numbers below are suggested lanes. The junction sign shows the full range for each exit. Lane 99 is next to lane 00.
 
-## Grand Tour
+| Route | First stop | Second stop | Third stop | Fourth stop |
+| --- | --- | --- | --- | --- |
+| Garden Line | Gardens · 70 | Forge · 75 | Frost · 15 | Express · 60 |
+| Sky Line | Skyline · 45 | Lift · 40 | Falls · 95 | Prism · 05 |
+| Circle Line | Circle · 20 | Forge · 75 | Falls · 95 | Express · 60 |
 
-Each leg has its own 3.6 km roundabout. The first three junctions on that leg all connect to it. At a loop sign, take lane 1 to enter and lane 7 to exit from the loop. Lane 0 follows the current tube. Enter at the first gate and exit at the third for an inside line. Stay past the third exit to circle back to the first. Extra laps add time, and you can collect pickups you missed earlier.
+On the Circle, take **70–79** at a junction to rejoin the main line. Stay in any other lane to keep circling. At Falls, the exit spans the seam from **95 through 99** and **00 through 04**.
 
-| Leg | Starts at | Loop entrances and exits | Forks |
-| --- | --- | --- | --- |
-| Harbor | 0 km | J1–3 · Gardens, Skyline, Docks | J4–9 |
-| Delta | 8.24 km | J10–12 · Inlet, Weir, Locks | J13–18 |
-| Magma | 16.48 km | J19–21 · Kiln, Caldera, Crater | J22–27 |
-| Reef | 24.72 km | J28–30 · Tide, Shoal, Lagoon | J31–36 |
-| Summit | 32.96 km | J37–39 · Pass, Ridge, Peak | J40–45 |
-| Metro | 41.20 km | J46–48 · West End, Central, East End | J49–54 |
-
-The HUD shows your split as you enter the next leg. City Dash keeps your 8.24 km records from version 0.3.0, and the full Grand Tour has a separate record.
-
-### The opening leg and City Dash
-
-The opening 8.24 km doubles as the City Dash course. After Docks, the course continues through Foundry, Glacier and Aurora. Each district has its own lighting. Take an alternate route for two gold pickups, or stay on the main line for one gold and more green pickups. Both paths rejoin before the next junction. Race through the checkered band at full speed. Your clock stops there while your craft coasts into Harbor Terminal.
-
-| District | First exit | Second exit |
-| --- | --- | --- |
-| Foundry | J4 · Forge · lanes 5–6 | J5 · Lift · lanes 2–3 |
-| Glacier | J6 · Falls · lanes 6–7 | J7 · Frost · lanes 3–4 |
-| Aurora | J8 · Prism · lanes 1–2 | J9 · Express · lanes 5–6 |
-
-## Harbor and the shared loop
-
-The first three junctions are shared by Grand Tour, City Dash and Harbor Sprint. Classic skips the loop.
-
-The signs show which lanes take each exit. Roll into position before you reach the junction. The map marks your position with a white dot, and the lane guide shows where your lane leads. The engine hum rises with speed. Junction announcements use an installed English Windows voice when available.
-
-| Junction | From Harbor | From the shared loop |
-| --- | --- | --- |
-| J1 · Gardens | Lane 1 for the loop, lanes 5–6 for Gardens | Lane 7 for Harbor |
-| J2 · Skyline | Lane 1 for the loop, lanes 2–4 for Skyline | Lane 7 for Harbor |
-| J3 · Docks | Lane 1 for the loop | Lane 7 for Harbor |
-
-**Lane 0** keeps you on your current tube. Gardens and Skyline merge back into Harbor. Classic keeps those two branches and omits the loop.
-
-To ride the full 3.6 km loop, enter at Docks and stay in lane 0 past Gardens and Skyline. Take lane 7 at Docks to rejoin Harbor and continue toward Harbor Terminal. The clock keeps running on the loop. Each section awards distance points once per race, and missed pills remain on the next lap.
+The dashboard tracks visits and missed stops. The terminal reports your total distance, jumps, travel time and completed stops. **Free drive** has no required stops.
 
 ## Build and test
 
-Open [project.godot](project.godot) in Godot 4.8 and press **F5** to play from source. To run the headless tests, use the following commands from the repository root.
+Open [project.godot](project.godot) with Godot 4.8 and press **F5** to drive. The [White Line source](white_line/) uses GDScript and the compatibility renderer.
+
+Run these commands from the repository root to check all 100 lanes at three speeds across 28 junction approaches, then drive all four routes in simulation.
 
 ```powershell
 godot --headless --import
-godot --headless --script res://tests/roundabout.gd
+godot --headless --script res://tests/white_line.gd
 ```
 
-To check the tube walls with a display and the compatibility renderer, run the following command. The test checks 1,935 views for gaps at junctions, merges and loop seams.
+To capture gameplay frames with a display, create the output directory and run the same test without the headless flag.
 
 ```powershell
-godot --script res://tests/shell.gd --audio-driver Dummy --resolution 854x480
+New-Item -ItemType Directory -Force build | Out-Null
+godot --script res://tests/white_line.gd --audio-driver Dummy --resolution 1920x1080
 ```
 
-For Windows x64 packages, install the Godot 4.8 release export template and Inno Setup 6. Run the [build script](installer/build.ps1) with the path to the Godot console executable.
+For the Windows x64 packages, install the Godot 4.8 release export template and Inno Setup 6. Run the [build script](installer/build.ps1) with the path to your Godot console executable.
 
 ```powershell
 .\installer\build.ps1 -Godot "C:\Tools\Godot_v4.8-stable_win64_console.exe"
 ```
 
-The script runs the tests and exports `build/TubeCityGrandTour.exe`. It writes the setup program and portable ZIP to the repository root.
+The script runs the tests, exports `build/TubeCityWhiteLine.exe`, checks startup and writes the installer and portable ZIP to the repository root.
 
-### Optional local Start shortcut
+## Earlier editions
 
-In an MSVC x64 developer shell, run `.\launcher\install.ps1` to point the current user's **Tube City** shortcut at this checkout. The script backs up the existing shortcut. The launcher selects the newest complete Tube City export by modification time in the local build folder. Keep the checkout in place and use the Windows Desktop preset with an embedded pack.
+- [Grand Tour 0.4.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.4.0) includes the 49.44 km race against Kite, Nova and Flint, plus City Dash, Harbor Sprint and Classic. [Route guide and build instructions](https://github.com/ianrastall/tube-city/tree/grand-tour-v0.4.0)
+- [Grand Tour 0.3.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.3.0) introduced the 8.24 km course.
+- [Harbor Line 0.1.0](https://github.com/ianrastall/tube-city/releases/tag/harbor-v0.1.0) is the solo Godot ride through a glass tube.
+- [Titania 0.9.1](https://github.com/ianrastall/tube-city/releases/tag/v0.9.1) is the original desktop edition with a separate installer.
 
-## Earlier Windows editions
-
-- **[Grand Tour 0.3.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.3.0)** introduced the 8.24 km race now called City Dash.
-
-- **[Harbor Line 0.1.0](https://github.com/ianrastall/tube-city/releases/tag/harbor-v0.1.0)** is the solo Godot ride through a glass tube. [Download the installer](https://github.com/ianrastall/tube-city/releases/download/harbor-v0.1.0/TubeCityHarborSetup.exe) and open **Tube City - Harbor Line** from Start, or [extract the portable ZIP](https://github.com/ianrastall/tube-city/releases/download/harbor-v0.1.0/TubeCityHarbor-Windows-x64.zip) and run `TubeCityHarbor.exe`. The Windows packages are unsigned. [Release source and controls](https://github.com/ianrastall/tube-city/tree/harbor-v0.1.0/godot)
-- **[Original Titania edition 0.9.1](https://github.com/ianrastall/tube-city/releases/tag/v0.9.1)** has a 49.44 km route with four districts and 24 junctions. [Download TubeCitySetup.exe](https://github.com/ianrastall/tube-city/releases/download/v0.9.1/TubeCitySetup.exe) for Windows 11 x64. The [original source, controls and build instructions](https://github.com/ianrastall/tube-city/tree/v0.9.1) remain available at the v0.9.1 tag.
-
-The Titania installation is separate from the Godot edition. See the [MIT license](LICENSE) and [Godot notices](installer/Godot-notices.txt).
+[MIT license](LICENSE) · [Godot notices](installer/Godot-notices.txt)
