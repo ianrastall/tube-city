@@ -1,11 +1,12 @@
-Tube City - The White Line 0.7.0
+Tube City - The White Line 0.8.0
 Windows x64 / Godot 4.8
 
 Run TubeCityWhiteLine.exe. Press Tab at departure to choose Garden Line,
-Sky Line, Circle Line or Free drive. Press Space to start.
+Sky Line, Circle Line or Free drive. Press Space to start from rest.
 
-J               Try the Gardens approach from departure in lane 75
-Up / Down       Raise or lower the cruise setting by 36 km/h
+F               Start at 3,600 km/h from departure
+J               Preview the first junction at 2,340 km/h
+Up / Down       Change cruise by 180 km/h per tap
 Left / Right    Move one lane, or hold to keep moving
 00-99           Type a target lane using the number row or keypad
 Space           Pause or resume
@@ -17,14 +18,18 @@ F11             Toggle full screen
 The entire inside of the tube is the road. You can cross from lane 99 to
 lane 00. The number display shows your current lane and your target.
 
-Choose your lane early. The craft slows for bends and junctions. When
-LANE LOCK appears, the current lane determines the exit. Lane changes
-then wait until landing. The last few seconds also lock the launch speed.
+For a quick flight, press J at departure. The preview starts 8.5 km
+before the open gap in lane 75 for Gardens. Type 25 before pressing J
+to try the Circle, or 00 to stay on the main line.
 
-SET shows the requested forward speed in km/h. The speedometer includes
-sideways motion. The upper left panel shows thrust in kN and felt load
-in g. During a transfer, positive cross force builds sideways speed.
-Negative cross force slows that motion before entry into the next tube.
+Choose your lane early. Once LANE LOCK appears, the craft follows
+that lane through the 50 km junction. New lane requests wait until
+the guide ends. You can adjust speed on the guides. Speed changes
+just before and during the jump take effect on capture.
+
+SET shows requested speed in km/h. The speedometer includes sideways
+motion. The upper left panel shows total force in kN and felt load in g.
+Watch COILS / JETS as onboard jets take over across the 1.2 km gap.
 
 For a first trip, choose Garden Line. Type 70 for Gardens, 75 for Forge,
 15 for Frost and 60 for Express. Stay clear of other exits along the way.

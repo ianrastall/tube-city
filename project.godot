@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="Tube City - The White Line 0.7"
-config/version="0.7.0"
+config/name="Tube City - The White Line 0.8"
+config/version="0.8.0"
 run/main_scene="res://white_line/white_line.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/bg_color=Color(0.045, 0.075, 0.09, 1)

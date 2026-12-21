@@ -1,8 +1,8 @@
 [Setup]
 AppId={{18F9DE01-A64A-4007-AA2D-0256597B3A9E}
 AppName=Tube City - The White Line
-AppVersion=0.7.0
-VersionInfoVersion=0.7.0.0
+AppVersion=0.8.0
+VersionInfoVersion=0.8.0.0
 AppPublisher=Ian Rastall
 AppPublisherURL=https://github.com/ianrastall/tube-city
 DefaultDirName={localappdata}\Programs\Tube City - The White Line

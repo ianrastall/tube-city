@@ -22,7 +22,11 @@ var muted := false
 
 
 func _ready() -> void:
-	preview.distance = 339.0
+	preview.speed = Drive.DEFAULT_CRUISE
+	preview._launch(0)
+	preview.progress = Network.RELEASE - 700.0/Network.LENGTH
+	preview.distance = route.links[0].mark+preview.progress*Network.SPAN
+	preview._guide_motion()
 	get_window().min_size = Vector2i(854,480)
 	get_window().focus_exited.connect(_pause)
 	add_child(tube)
@@ -85,6 +89,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_J:
 			if drive.phase == Drive.Phase.GRID:
 				_gardens_approach()
+		KEY_F:
+			if drive.phase == Drive.Phase.GRID:
+				drive.start()
+				drive.speed = Drive.SPEED_MAX
+				drive.cruise = Drive.SPEED_MAX
+				drive._motion(Vector3.FORWARD*drive.speed,Vector3.ZERO)
 		KEY_UP, KEY_DOWN:
 			if active:
 				if drive.phase == Drive.Phase.GRID and code == KEY_UP:
@@ -116,14 +126,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	_refresh()
 
 func _gardens_approach() -> void:
-	# Run the real controller up to the approach so the preview has the same
-	# momentum, load and stopping distances as a normal departure.
+	# Start inside the first split with the correct tangent and load. J can
+	# also preview another opening if the driver typed a lane at departure.
+	drive.confirm()
+	var lane := drive.target if drive.lane_selected else 75
 	drive = Drive.new(route,drive.service)
-	drive.target = 75
+	drive.target = lane
+	drive.position = lane
+	drive.speed = Drive.DEFAULT_CRUISE
 	drive.start()
-	var mark: float = route.links[0].mark - 1000.0/Drive.SCALE
-	while drive.distance < mark:
-		drive.advance(STEP)
+	drive.aligned = true
+	drive._launch(0)
+	drive.progress = Network.RELEASE-8500.0/Network.LENGTH
+	drive.distance = route.links[0].mark+drive.progress*Network.SPAN
+	drive._guide_motion()
 
 func _change_speed(direction: int) -> void:
 	drive.cruise = clampf(drive.cruise + direction*Drive.SPEED_STEP, 0.0, Drive.SPEED_MAX)
@@ -148,7 +164,7 @@ func _process(dt: float) -> void:
 
 func _refresh() -> void:
 	var view := preview if drive.phase == Drive.Phase.GRID else drive
-	var pose := view.pose()
+	var pose := view.pose(view.distance)
 	tube.follow(view)
 	pose.basis = pose.basis.rotated(pose.basis.x, deg_to_rad(11.0))
 	camera.transform = pose
@@ -161,5 +177,5 @@ func _refresh() -> void:
 	elif not powered and motor.playing:
 		motor.stop()
 	var motion := drive.velocity.length()
-	motor.volume_linear = (0.075 + motion*0.00035)*minf(motion/32.0,1.0) if powered else 0.0
-	motor.pitch_scale = 0.80 + motion/215.0
+	motor.volume_linear = (0.075 + motion*0.000065)*minf(motion/32.0,1.0) if powered else 0.0
+	motor.pitch_scale = 0.80 + motion/1020.0

@@ -4,18 +4,19 @@ const Route = preload("res://route.gd")
 const Network = preload("res://white_line/network.gd")
 const SCALE := Network.SCALE
 const LANES := Network.LANES
-# SI units. Speed is the forward component in the local tunnel frame.
+# SI units. Speed is the commanded motion along the guide, before allowing
+# for steering. The instruments read the length of the physical velocity.
 const MASS := 1200.0
 const G := 9.80665
 const GRAVITY := Vector3.DOWN * G
-const AIR_DENSITY := 0.02
+const AIR_DENSITY := 0.00002
 const DRAG_AREA := 0.6
 const THRUST_RATING := 26000.0
 const RIDE_RADIUS := Network.RADIUS - Network.EYE
 const LANE_WIDTH := TAU * RIDE_RADIUS / LANES
-const SPEED_MAX := 200.0
-const DEFAULT_CRUISE := 150.0
-const SPEED_STEP := 10.0
+const SPEED_MAX := 1000.0
+const DEFAULT_CRUISE := 650.0
+const SPEED_STEP := 50.0
 const DRIVE_ACCEL := 3.0
 const BRAKE := 3.5
 const PLAN_BRAKE := 1.9
@@ -48,6 +49,7 @@ var speed := 0.0
 var cruise := DEFAULT_CRUISE
 var position := 0.0
 var target := 0
+var lane_selected := false
 var branch := MAIN
 var visited := {}
 var entry := ""
@@ -58,7 +60,9 @@ var passes := 0
 var jumps := 0
 var flight := -1
 var air_time := 0.0
-var duration := 0.0
+var progress := 0.0
+var coil_force := -GRAVITY*MASS
+var jet_force := Vector3.ZERO
 var arrival := 0
 var launch := Vector3.ZERO
 var velocity := Vector3.ZERO
@@ -80,8 +84,8 @@ func _init(course: Network, line := 0) -> void:
 		var seg: Dictionary = route.legs[id]
 		var k: float = seg.max_curve
 		var bend := minf(SPEED_MAX,sqrt(BEND_ACCEL*(1.0/k-RIDE_RADIUS)))
-		# A straight transfer can carry speed into the tightest receiving bend.
-		var exit_speed := 115.0
+		# Every receiving bend accepts the maximum line speed.
+		var exit_speed := SPEED_MAX
 		if seg.link >= 0:
 			var link := route.links[seg.link]
 			var possible := Network.choices(seg.path,link.gate)
@@ -101,12 +105,13 @@ static func transfer_limit(metres: float) -> float:
 		return SPEED_MAX
 	var by_force := sqrt(10.0*metres/(sqrt(3.0)*SHIFT_ACCEL))
 	var by_jerk := pow(60.0*metres/SHIFT_JERK,1.0/3.0)
-	return 0.99*Network.GAP/maxf(by_force,by_jerk)
+	return 0.99*Network.LENGTH/maxf(by_force,by_jerk)
 
 func lane() -> int:
 	return wrapi(roundi(position), 0, LANES)
 
 func steer(direction: int) -> void:
+	lane_selected = true
 	entry = ""
 	# An arrow can also interrupt a long automatic crossing.
 	var ahead := direction*wrapi(target-lane(),-50,50)
@@ -124,6 +129,7 @@ func digit(number: int) -> void:
 
 func confirm() -> void:
 	if not entry.is_empty():
+		lane_selected = true
 		target = int(entry)
 		entry = ""
 
@@ -141,8 +147,8 @@ func gate() -> int:
 	return route.links[link].gate
 
 func remaining(next: int) -> float:
-	var left := Route.gate_mark(next) - distance
-	return left + Route.LAP if left < 0 and branch == RING else left
+	var left := Network.gate_mark(next) - distance
+	return left + Network.LAP if left < 0 and branch == RING else left
 
 func choices(next: int) -> Array:
 	return Network.choices(branch,next)
@@ -164,7 +170,7 @@ func status(path: int) -> int:
 		return 0
 	if branch == RING:
 		return 0
-	if distance >= Route.gate_mark(GATES[path]):
+	if distance >= Network.gate_mark(GATES[path]):
 		return -1
 	return 0
 
@@ -243,15 +249,10 @@ func _drive(dt: float) -> void:
 		governing = "TERMINAL" if terminal else "STABILIZING"
 		if not terminal and absf(roll_speed)<0.01 and absf(roll_accel)<0.01:
 			governing = "LANE LOCK"
+	var old_roll := roll_speed
 	_steering(dt)
 	var old := speed
-	# Commit to the velocity reached by tapering the current acceleration to
-	# zero. Keep enough runway for a slow approach to reach minimum transit speed.
-	if seg.link >= 0 and room <= 5.0*maxf(speed,SPEED_STEP) and committed_speed == 0.0:
-		var coast := speed+forward_accel*absf(forward_accel)/(2.0*DRIVE_JERK)
-		committed_speed = clampf(coast,SPEED_STEP,cap.y)
-	if committed_speed > 0.0:
-		goal = committed_speed
+	var old_accel := forward_accel
 	forward_accel = _servo(goal-speed,forward_accel,BRAKE if goal<speed else DRIVE_ACCEL,DRIVE_JERK,dt)
 	speed = maxf(0.0,speed+forward_accel*dt)
 
@@ -264,24 +265,33 @@ func _drive(dt: float) -> void:
 	var across := Vector3(-radial.y,radial.x,0.0)
 	var side: Vector3 = seg.side
 	var factor := 1.0-RIDE_RADIUS*radial.dot(side)*curvature
-	var turn := speed*curvature/factor
+	# Allocate part of the speed budget to roll. Differentiate the projection
+	# too, so the force meter includes braking and recovery during a turn.
+	var fraction := sqrt(1.0-roll_speed*roll_speed/(SPEED_MAX*SPEED_MAX))
+	var forward := speed*fraction
+	var old_forward := old*sqrt(1.0-old_roll*old_roll/(SPEED_MAX*SPEED_MAX))
+	var turn := forward*curvature/factor
 	var basis := Network.orientation(seg,bend.y)
-	var normal := side*(speed*turn) - radial*(roll_speed*roll_speed/RIDE_RADIUS)
-	var along := forward_accel - turn*roll_speed*across.dot(side)
-	_motion(basis*(Vector3.FORWARD*speed + across*roll_speed),
+	var normal := side*(forward*turn) - radial*(roll_speed*roll_speed/RIDE_RADIUS)
+	var along := forward_accel*fraction - speed*roll_speed*roll_accel/(SPEED_MAX*SPEED_MAX*fraction)
+	along -= turn*roll_speed*across.dot(side)
+	_motion(basis*(Vector3.FORWARD*forward + across*roll_speed),
 		basis*(Vector3.FORWARD*along + across*roll_accel + normal))
-	var metres := 0.5*(old+speed)*dt
+	var metres := 0.5*(old_forward+forward)*dt
 	var reach := left*stretch*factor
 	if seg.link >= 0 and metres >= reach and speed > 0.0:
+		var used := clampf(reach/metres,0.0,1.0)
+		speed = lerpf(old,speed,used)
+		forward_accel = lerpf(old_accel,forward_accel,used)
 		travelled += reach
 		distance = end
 		_launch(seg.link)
-		_fly(maxf(0.0,(metres-reach)/speed))
+		_fly(dt*(1.0-used))
 		return
-	travelled += sqrt(metres*metres+roll_speed*roll_speed*dt*dt)
+	travelled += sqrt(metres*metres+pow(0.5*(roll_speed+old_roll)*dt,2.0))
 	distance += metres/(SCALE*stretch*factor)
-	if branch == RING and distance >= Route.LAP:
-		distance -= Route.LAP
+	if branch == RING and distance >= Network.LAP:
+		distance -= Network.LAP
 	if terminal and left < 0.001 and speed < 0.001:
 		distance = Network.FINISH
 		speed = 0.0
@@ -292,9 +302,17 @@ func _drive(dt: float) -> void:
 func _motion(v: Vector3, a: Vector3) -> void:
 	velocity = v
 	acceleration = a
-	# Inverse dynamics of a fully vectored drive in still, low-pressure air.
+	# Inverse dynamics of a fully vectored drive in still, residual gas.
 	var drag := -0.5*AIR_DENSITY*DRAG_AREA*v.length()*v
 	thrust = MASS*(a-GRAVITY)-drag
+	# The guideway carries the load until the edge. Onboard reaction jets
+	# take over smoothly in the final 1.5 km and release it after capture.
+	var coupling := 1.0
+	if flight >= 0:
+		var clear := absf(progress-0.5)*Network.LENGTH-Network.GAP*0.5
+		coupling = smoothstep(0.0,1500.0,clear)
+	coil_force = thrust*coupling
+	jet_force = thrust-coil_force
 
 func felt_g() -> float:
 	return (acceleration-GRAVITY).length()/G
@@ -304,55 +322,93 @@ func _launch(id: int) -> void:
 	var link := route.links[id]
 	arrival = destination(link.gate,lane())
 	air_time = 0.0
-	duration = Network.GAP / speed
+	progress = 0.0
 	launch = Network.mouth(branch,link.mark) + Network.radial(position)*RIDE_RADIUS
 	var delta: Vector2 = Network.CENTERS[arrival]-Network.CENTERS[branch]
 	shift = Vector3(delta.x,delta.y,0)
 	if link.gate >= 0:
 		passes += 1
-	jumps += 1
 	governing = "GUIDANCE"
 
-# Powered rest-to-rest translation. Position, velocity and acceleration match
-# both straight mouths. The second half actively cancels transverse momentum.
-func flight_point(t: float) -> Vector3:
-	var u := t/duration
-	return launch + Vector3.FORWARD*(speed*t) + shift*(u*u*u*(10.0+u*(6.0*u-15.0)))
+func in_gap() -> bool:
+	return flight >= 0 and progress >= Network.RELEASE and progress < Network.CATCH
 
-func flight_velocity(t: float) -> Vector3:
-	var u := t/duration
+func phase_left() -> float:
+	var boundary := Network.RELEASE if progress < Network.RELEASE else (Network.CATCH if in_gap() else 1.0)
+	return (boundary-progress)*Network.LENGTH
+
+# u is axial distance through the complex, normalized to 0..1. Use arc
+# length for the speedometer and dynamics. This also keeps the total speed
+# under the requested limit when the guide is pointing across the bore.
+func slope(u: float) -> float:
 	var q := u*(1.0-u)
-	return Vector3.FORWARD*speed + shift*(30.0*q*q/duration)
+	return 30.0*q*q/Network.LENGTH
 
-func flight_accel(t: float) -> Vector3:
-	var u := t/duration
-	return shift*(60.0*u*(1.0-u)*(1.0-2.0*u)/(duration*duration))
+func stretch_at(u: float) -> float:
+	return sqrt(1.0 + shift.length_squared()*pow(slope(u),2.0))
+
+func guide_point(u: float, origin_km := 0.0) -> Vector3:
+	var p := launch + shift*Network.ease(u)
+	p.z = -((route.links[flight].mark-origin_km)*SCALE + u*Network.LENGTH)
+	return p
+
+func _guide_motion() -> void:
+	var u := progress
+	var derivative := Vector3.FORWARD + shift*slope(u)
+	var tangent := derivative.normalized()
+	var second := shift*(60.0*u*(1.0-u)*(1.0-2.0*u)/(Network.LENGTH*Network.LENGTH))
+	var curvature := (second-tangent*tangent.dot(second))/derivative.length_squared()
+	_motion(tangent*speed,tangent*forward_accel+curvature*speed*speed)
 
 func _fly(dt: float) -> void:
-	var remaining_time := duration-air_time
-	var next_time := minf(duration,air_time+dt)
-	travelled += flight_velocity((air_time+next_time)*0.5).length()*(next_time-air_time)
-	air_time = next_time
-	_motion(flight_velocity(air_time),flight_accel(air_time))
+	var before := progress
+	var runway := (Network.RELEASE-before)*Network.LENGTH
+	var goal := cruise
+	# Only the open jump requires a committed speed. Taper acceleration to
+	# zero before release, and defer throttle changes until the other side.
+	if committed_speed == 0.0 and runway > 0.0 and runway <= maxf(700.0,5.0*speed):
+		committed_speed = clampf(speed+forward_accel*absf(forward_accel)/(2.0*DRIVE_JERK),SPEED_STEP,SPEED_MAX)
+	if committed_speed > 0.0:
+		goal = committed_speed
+	var old := speed
+	var old_accel := forward_accel
+	forward_accel = _servo(goal-speed,forward_accel,BRAKE if goal<speed else DRIVE_ACCEL,DRIVE_JERK,dt)
+	speed = maxf(0.0,speed+forward_accel*dt)
+	var step := (old+speed)*0.5*dt/Network.LENGTH
+	var mid := before+0.5*step/stretch_at(before)
+	var du := step/stretch_at(mid)
+	progress = minf(1.0,before+du)
+	var used := (progress-before)/du if du > 0.0 else 1.0
+	if progress == 1.0:
+		speed = lerpf(old,speed,used)
+		forward_accel = lerpf(old_accel,forward_accel,used)
+	travelled += step*Network.LENGTH*used
+	if before < Network.RELEASE and progress >= Network.RELEASE:
+		jumps += 1
+	if du > 0.0:
+		var overlap := minf(progress,Network.CATCH)-maxf(before,Network.RELEASE)
+		air_time += dt*maxf(0.0,overlap)/du
+	if progress >= Network.CATCH:
+		committed_speed = 0.0
+	_guide_motion()
 	var link := route.links[flight]
-	distance = link.mark + Network.SPAN*(air_time/duration)
-	if air_time >= duration:
-		distance = link.mark + Network.SPAN
+	distance = link.mark+Network.SPAN*progress
+	if progress >= 1.0:
 		branch = arrival
 		visited[branch] = true
-		notice = "Landed   /   " + NAMES[branch]
+		notice = "On line   /   " + NAMES[branch]
 		notice_left = 1.7
 		flight = -1
 		aligned = false
-		committed_speed = 0.0
 		governing = ""
-		if dt > remaining_time:
-			_drive(dt-remaining_time)
+		if used < 1.0:
+			_drive(dt*(1.0-used))
 
-func pose() -> Transform3D:
+func pose(origin_km := 0.0) -> Transform3D:
 	var level := Basis(Vector3.BACK,position*TAU/LANES)
 	if flight >= 0:
-		return Transform3D(Basis.looking_at(velocity,level.y),flight_point(air_time))
-	var frame := Network.frame(segment(),distance)
+		var facing := Vector3.FORWARD+shift*slope(progress)
+		return Transform3D(Basis.looking_at(facing,level.y),guide_point(progress,origin_km))
+	var frame := Network.frame(segment(),distance,origin_km)
 	return Transform3D(frame.basis * level,
 		frame.origin + frame.basis*Network.radial(position)*RIDE_RADIUS)

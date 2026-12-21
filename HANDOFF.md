@@ -1,6 +1,12 @@
-# Tube City · The White Line 0.7.0
+# Tube City · The White Line 0.8.0
 
 Open project.godot in Godot 4.8 and press F5. The Windows preset embeds the White Line scene, its scripts and shaders, and the shared route definitions. See [README.md](README.md) for the build and test commands and [docs/titania-exceptions.md](docs/titania-exceptions.md) for the Godot tooling.
+
+## Windows x64 verification for 0.8.0
+
+The 120 Hz suite checked 8,400 transfers across 28 incoming paths and 100 lanes at 50, 650 and 1,000 m/s. The open gap took 1.85 seconds in the Gardens preview and 1.20 seconds in the straight maximum-speed test. The peak sampled guide acceleration was 3.83 m/s². The tests covered portal clearance, velocity at the guide ends, coil and jet forces, lane lock, throttle changes, pause, rolling start and the Circle seam. All four drives reached Harbor Terminal from rest at maximum cruise in 3,449.4–3,449.9 simulated seconds. All planned stops were visited. The maximum recorded load was 1.39 g. See the [physics notes](white_line/PHYSICS.md) for model limits.
+
+Both Windows packages matched the release executable by SHA-256. Three consecutive launches of the extracted build through eight headless frames and exit took 1.31 s, 0.83 s and 0.84 s with default engine thread settings. The per-user installer registered 0.8.0 and created a Start shortcut. Its target ran for 12 rendered frames on a GTX 1660 Ti. The test uninstall removed the executable, shortcut and registration. The screenshot run generated 29 views at 1280 × 720.
 
 ## Windows x64 verification for 0.7.0
 

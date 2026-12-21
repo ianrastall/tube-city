@@ -1,42 +1,47 @@
 # Tube City · The White Line
 
-Drive a hovercraft around the inside of a 400-metre-wide ceramic tube. All 100 lanes are drivable, including the ones overhead. Follow the colored tiles to your next stop or choose **Free drive** and explore. There are no other drivers, pickups or speed boosts.
+Drive a hovercraft through **3,000 km** of ceramic tunnels. Each tube is **800 metres wide**, with **100 lanes** wrapping around the entire inside wall. Follow the colored tiles to your next stop or choose **Free drive** and explore. There are no other drivers, pickups or speed boosts.
 
-**[Windows installer](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.7.0/TubeCityWhiteLineSetup.exe)** · **[Portable ZIP](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.7.0/TubeCityWhiteLine-Windows-x64.zip)** · [Release notes for 0.7.0](https://github.com/ianrastall/tube-city/releases/tag/white-line-v0.7.0)
+**[Windows installer](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.8.0/TubeCityWhiteLineSetup.exe)** · **[Portable ZIP](https://github.com/ianrastall/tube-city/releases/download/white-line-v0.8.0/TubeCityWhiteLine-Windows-x64.zip)** · [Release notes for 0.8.0](https://github.com/ianrastall/tube-city/releases/tag/white-line-v0.8.0)
 
-![The Gardens junction in The White Line. Green tiles lead to Gardens on the left, blue to the main line and amber to the Circle on the right.](docs/white-line.png)
+![Three openings at the first junction. Green leads to Gardens, blue to the main line and amber to the Circle.](docs/white-line.png)
 
 ## Play on Windows x64
 
 - **Installer** — Run `TubeCityWhiteLineSetup.exe`, then open **Tube City - The White Line** from Start. Setup upgrades earlier Godot editions for the current user.
-- **Portable** — Extract `TubeCityWhiteLine-Windows-x64.zip` and run `TubeCityWhiteLine.exe`. Choose this to keep Grand Tour installed alongside The White Line.
+- **Portable** — Extract `TubeCityWhiteLine-Windows-x64.zip` and run `TubeCityWhiteLine.exe`. Choose this to keep an earlier Godot edition installed alongside 0.8.0.
 
 Both downloads are unsigned.
 
-## Try a junction in 0.7.0
+## Three ways to start
 
-Press **J** at departure to start 1 km before the Gardens junction in lane **75**. Watch **Cross force** in the upper left. The craft pushes toward the green opening, then reverses thrust halfway across to cancel its sideways speed. Press **R** to return to departure.
+| At departure | What happens |
+| --- | --- |
+| **J** | Preview the first junction at 2,340 km/h. The open gap is about 13 seconds ahead. |
+| **F** | Start a full drive already moving at 3,600 km/h. |
+| **Space** | Accelerate from rest toward the default cruise speed of 2,340 km/h. |
 
-![The flight to Gardens, with the approach timer on the right and live thrust, felt load and cross force on the left.](docs/gardens-flight.png)
+For a quick look, press **J** to take lane **75** into Gardens. Press **R** to return to departure, then type **25** and press **J** to try the Circle. Type **00** before **J** to go straight through on the main line.
 
-## Start a full drive
+![A flight into Gardens with the jets carrying the craft across the open gap.](docs/gardens-flight.png)
 
-Leave **Garden Line** selected. Type **70**, then press **Space** to depart. The craft rolls toward the green tiles. Watch the lane number change as you move around the wall.
+## Navigating a junction
 
-At the first junction, lanes **70–79** lead to Gardens, **20–29** lead to the Circle, and the rest follow the main line. Choose early. The craft slows for bends and junctions, and needs time to stop moving around the wall. When **Lane lock** appears, your current lane determines the exit. Further steering commands wait until landing.
+On a full drive, choose a lane early. At the first junction, **70–79** lead to Gardens, **20–29** lead to the Circle, and the remaining lanes continue straight. When **Lane lock** appears, your current lane determines the exit. New lane requests wait until the receiving guide ends.
 
-The craft crosses the 1.2 km gap automatically. In the Gardens preview, it shifts 510 m sideways over 27.4 seconds. The blue instruments show total thrust in kilonewtons, felt load in g and time to landing. **SET** is the requested forward speed in km/h. The speedometer includes sideways motion. Speed changes during final approach and flight take effect after landing.
+Each junction spans **50 km**. The colored lanes curve apart over a 24.4 km approach. Onboard jets carry the craft across a 1.2 km open gap, then magnetic guidance takes over for the remaining 24.4 km. The Gardens crossing takes about **1.85 seconds** in open space at default cruise.
 
-The simulation assumes a 1,200 kg hovercraft with steerable thrusters, Earth gravity and thin air. Read the [physics notes](white_line/PHYSICS.md) for the equations, assumptions and limits.
+Watch **Coils / Jets** for the handoff. **SET** is the requested cruise speed. The speedometer includes sideways motion. You can change speed on either guide. Throttle changes just before launch or during flight take effect after capture. The [physics notes](white_line/PHYSICS.md) explain the force readings, flight path and limits of the simulation.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| J at departure | Try the Gardens approach in lane 75 |
+| J at departure | Preview the first junction in the selected lane, defaulting to 75 |
+| F at departure | Start at maximum cruise |
 | Tab at departure | Cycle through three planned routes and Free drive |
 | Space | Depart, pause, resume or return from the terminal |
-| Up / Down | Change the cruise setting by 36 km/h per tap |
+| Up / Down | Change the cruise setting by 180 km/h per tap |
 | Left / Right | Move one lane or hold to keep steering |
 | 00–99 | Select a lane using the number row or keypad |
 | Backspace | Cancel a partially entered lane number |
@@ -47,7 +52,7 @@ The simulation assumes a 1,200 kg hovercraft with steerable thrusters, Earth gra
 
 ## Plan a route
 
-Each planned drive has four stops on the way to Harbor Terminal. Allow about 44 minutes at maximum cruise. The numbers below are suggested lanes. The junction sign shows the full range for each exit. Lane 99 is next to lane 00.
+Each planned drive has four stops on the way to Harbor Terminal. Allow about 58 minutes from rest at maximum cruise. The numbers below are suggested lanes. The junction sign shows the full range for each exit. Lane 99 is next to lane 00.
 
 | Route | First stop | Second stop | Third stop | Fourth stop |
 | --- | --- | --- | --- | --- |
@@ -87,6 +92,7 @@ The script runs the tests, exports `build/TubeCityWhiteLine.exe`, checks startup
 
 ## Earlier editions
 
+- [The White Line 0.7.0](https://github.com/ianrastall/tube-city/releases/tag/white-line-v0.7.0) introduced guided transfers, automatic approach braking and live force readings in the original 400-metre tubes.
 - [The White Line 0.6.0](https://github.com/ianrastall/tube-city/releases/tag/white-line-v0.6.0) introduced the 100-lane ceramic highway and the original jump model.
 - [Grand Tour 0.4.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.4.0) includes the 49.44 km race against Kite, Nova and Flint, plus City Dash, Harbor Sprint and Classic. [Route guide and build instructions](https://github.com/ianrastall/tube-city/tree/grand-tour-v0.4.0)
 - [Grand Tour 0.3.0](https://github.com/ianrastall/tube-city/releases/tag/grand-tour-v0.3.0) introduced the 8.24 km course.

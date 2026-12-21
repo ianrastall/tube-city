@@ -45,16 +45,16 @@ func _draw() -> void:
 	var cy := size.y*0.5
 	if drive.phase == Drive.Phase.GRID:
 		panel(mid-212,24,424,92)
-		words(mid-200,54,"TUBE CITY    /    100 LANES",15,ICE,400,title)
+		words(mid-200,54,"TUBE CITY    /    0.8    /    100 LANES",15,ICE,400,title)
 		words(mid-200,96,"THE WHITE LINE",36,WHITE,400,title)
-		panel(mid-169,128,338,45)
-		words(mid-160,157,"J    Try the Gardens approach",18,ICE,320,digits)
+		panel(mid-241,128,482,45)
+		words(mid-230,157,"F    Start at 3,600 km/h       J    Preview junction",17,ICE,460,digits)
 		var y := size.y-176
 		panel(mid-460,y,920,151)
 		words(mid-430,y+32,Drive.SERVICES[drive.service].to_upper(),18,ICE,-1,title)
 		words(mid+276,y+32,"TAB    Change route",17,PALE)
 		if drive.service == 3:
-			words(mid-430,y+77,"Explore the junctions at your own pace.",23)
+			words(mid-430,y+77,"3,000 km    /    800 m bore    /    3,600 km/h maximum",23)
 		else:
 			var x := mid-430
 			for path in Drive.PLANS[drive.service]:
@@ -85,21 +85,30 @@ func _draw() -> void:
 
 func _load_panel() -> void:
 	var mode := drive.governing if drive.governing != "" else "CRUISE"
-	if drive.flight >= 0 and drive.shift.length_squared() > 0.0:
-		mode = "TRANSFER" if drive.air_time < drive.duration*0.5 else "ALIGNING"
+	if drive.flight >= 0:
+		mode = "JET FLIGHT" if drive.in_gap() else ("COIL GUIDE" if drive.progress < 0.5 else "CAPTURE")
+	elif mode == "CRUISE" and drive.forward_accel > 0.05:
+		mode = "ACCELERATING"
+	elif mode == "CRUISE" and drive.forward_accel < -0.05:
+		mode = "BRAKING"
 	panel(22,22,300,104)
-	words(42,53,mode,15,ICE,-1,title)
+	words(42,53,mode,14,ICE,-1,title)
 	words(196,53,"SET %03d" % roundi(drive.cruise*3.6),15,PALE,106,digits)
 	words(42,89,"%.1f kN" % (drive.thrust.length()/1000.0),23,WHITE,-1,digits)
 	words(196,89,"%.2f g" % drive.felt_g(),23,WHITE,106,digits)
 	draw_rect(Rect2(42,105,260,4),EDGE.darkened(.55))
 	var fraction := drive.thrust.length()/Drive.THRUST_RATING
 	draw_rect(Rect2(42,105,260*minf(1.0,fraction),4),ICE if fraction <= 1.0 else RED)
-	if drive.flight >= 0 and drive.shift.length_squared() > 0.0:
+	if drive.flight >= 0:
 		var cross_force := drive.acceleration.dot(drive.shift.normalized())*Drive.MASS/1000.0
-		panel(22,136,300,46)
+		panel(22,136,300,80)
 		words(42,165,"CROSS FORCE",14,PALE,-1,title)
 		words(185,166,"%+.2f kN" % cross_force,18,ICE,120,digits)
+		var jets := drive.jet_force.length()/maxf(1.0,drive.thrust.length())
+		words(42,195,"COILS",13,PALE,-1,title)
+		words(263,195,"JETS",13,ICE,-1,title)
+		draw_rect(Rect2(106,184,144,9),BLUE)
+		draw_rect(Rect2(250-144*jets,184,144*jets,9),ICE)
 	if drive.notice_left > 0 and drive.flight < 0:
 		panel(22,136,300,46)
 		words(25,165,drive.notice.to_upper(),16,ICE,294,title)
@@ -124,11 +133,17 @@ func _sign() -> void:
 	var x := size.x-356
 	if drive.flight >= 0:
 		panel(x,22,334,104)
-		words(x+20,53,"IN FLIGHT",15,ICE,-1,title)
+		var state := "TO LAUNCH" if drive.progress < Drive.Network.RELEASE else ("OPEN GAP" if drive.in_gap() else "TO LINE")
+		var left := drive.phase_left()
+		var eta := left*drive.stretch_at(drive.progress)/maxf(1.0,drive.speed)
+		words(x+20,53,state,15,ICE,-1,title)
+		words(x+194,53,"%.2f km" % (left*0.001),16,PALE,120,digits)
 		words(x+20,90,Drive.NAMES[drive.arrival].to_upper(),23,WHITE,-1,title)
-		words(x+227,90,"%.1f s" % (drive.duration-drive.air_time),20,ICE,85,digits)
+		words(x+194,90,"%.1f s" % eta if drive.speed >= 1.0 else "HOLD",20,ICE,120,digits)
 		draw_rect(Rect2(x+20,105,290,4),EDGE.darkened(.55))
-		draw_rect(Rect2(x+20,105,290*drive.air_time/drive.duration,4),ICE)
+		draw_rect(Rect2(x+20,105,290*drive.progress,4),ICE)
+		for edge in [Drive.Network.RELEASE,Drive.Network.CATCH]:
+			draw_rect(Rect2(x+20+290*edge,101,2,12),WHITE)
 		return
 	var next := drive.gate()
 	var exits := drive.choices(next)
@@ -137,7 +152,7 @@ func _sign() -> void:
 		var last: bool = drive.segment().link < 0
 		var left: float = (Drive.Network.FINISH if last else drive.segment().end) - drive.distance
 		words(x+20,58,"HARBOR TERMINAL" if last else Drive.NAMES[drive.branch].to_upper(),20,ICE,-1,title)
-		words(x+20,91,("Arrival" if last else "Jump to main line") + " in %.1f km" % (left*Drive.SCALE/1000.0),18)
+		words(x+20,91,("Arrival" if last else "Main line guide") + " in %.1f km" % (left*Drive.SCALE/1000.0),18)
 		return
 	var km := drive.remaining(next)*Drive.SCALE/1000.0
 	var chosen := drive.destination(next,drive.lane())

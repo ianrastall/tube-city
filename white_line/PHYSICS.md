@@ -1,42 +1,50 @@
-# The White Line · 0.7.0
+# The White Line · 0.8.0
 
-Press **J** at departure to try the Gardens approach. It runs the normal simulation up to 1 km before the first chamber in lane 75. Watch the cross force climb, pass through zero at the midpoint and reverse as the craft lines up with the receiving tiles. **R** returns to departure.
+- **Space** departs from rest. Default cruise is 2,340 km/h. Acceleration takes about 3 minutes 37 seconds.
+- **F** starts a drive already moving at 3,600 km/h. This is an initial condition available only at departure.
+- **J** starts 8.5 km before the first open gap at 2,340 km/h. Try lane **75** for Gardens (the default), **25** for Circle, or **00** to go straight. Type the two digits before pressing J.
+- **R** returns to departure. Up and Down adjust cruise by 180 km/h. Space pauses and resumes.
 
-## What holds you up
+## Dimensions and route
 
-The game assumes a 1,200 kg craft including its occupants. Vectored thrusters can point independently of the cabin, even when the cabin rolls upside down. They supply continuous lift across the gap. Without that support, gravity would pull the craft below the opening.
+There are 100 lanes around the entire inside of an 800 m bore. Each spans about 25.13 m at the tile surface. The craft rides 2.4 m above it. A through trip covers 3,000 axial kilometres plus the extra distance around bends and across the tube. The Circle wraps at the 1,000 km mark. The nine forks and eight merges begin 150–160 km apart on the main line. Bypasses skip some of these junctions.
 
-The controller computes the force needed to follow the path at 120 Hz. Gravity always points down in the world. The tube contains thin, still air with density 0.02 kg/m³. The effective drag area is 0.6 m².
+The speed limit is 1,000 m/s. The controller reserves part of that speed for steering and computes inward acceleration around the cylinder, longitudinal acceleration, and the effect of tunnel curvature in the chosen lane. The tightest main bends have a centerline radius of at least 512 km. At maximum speed the planned stop from cruise needs about 263 km, with 285 km available after the last junction. The bounds on forward acceleration, braking, steering and lateral guide acceleration are unchanged from 0.7.
 
-    gravity = (0, -9.80665, 0) m/s²
-    drag = -0.5 × density × drag area × |velocity| × velocity
-    thrust = mass × (acceleration − gravity) − drag
+## Through a junction
 
-This uses [Newton's second law and the vector balance of forces](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/thrust-to-weight-ratio/). The game uses ideal tracking and checks required thrust against a 26 kN rating. The rating is a design budget and display scale. The model does not simulate engine saturation or failure, fuel, cabin rotation dynamics, individual restraints or human tolerance. The numbers describe the simulated vehicle and cannot establish passenger safety.
+Choose the lane before stabilization begins. The controller leaves about ten seconds to stop moving around the wall. Once the lane is locked, new lane requests wait until the end of the guide. Each complex spans 50 km.
 
-## Reading the instruments
+| Section | Axial length | What happens |
+| --- | ---: | --- |
+| Departure | 24.4 km | The colored tile strips diverge. Electromagnetic guidance builds sideways momentum. |
+| Open gap | 1.2 km | Onboard jets support the craft and follow the transfer curve. |
+| Reception | 24.4 km | The new tube bends back to the line and cancels sideways velocity. |
 
-- **SET** is the requested forward cruise speed in km/h. Up and Down change it by 36 km/h. The speedometer shows total speed including motion around the tube and across the chamber.
-- **kN** is the magnitude of the thruster force. Level hover needs 11.77 kN. The bar shows the proportion of the 26 kN rating in use.
-- **g** is the magnitude of acceleration relative to free fall, divided by standard gravity. Hover reads 1.00 g even on the ceiling. The direction of the load relative to the rider changes with the lane.
-- **Cross force** is net force along the line between the tunnel centers. Positive means accelerating toward the destination. Negative means removing sideways speed. A vertical transfer uses gravity as part of this force.
-
-## Approaching a junction
-
-Lane changes accelerate and brake around a circle of radius 197.6 m. The model includes the inward acceleration from that motion, the curvature of each lane and the changing direction of forward travel. The curves flatten at both mouths. Cruise is limited to 200 m/s, with lower limits for bends. The approach planner leaves room to brake for the largest available exit so the driver can still change their mind.
-
-Steering settles before launch. When **Lane lock** appears, the craft holds its actual position on the circumference. Late lane requests wait until touchdown. The last few seconds also commit the launch speed, with a minimum transit speed of 10 m/s. Changes to the cruise setting then take effect on the other side.
-
-## Crossing the gap
-
-For a gap of 1,200 m and forward speed v, the crossing takes T = 1,200 / v seconds. The craft moves forward at constant speed. For elapsed fraction u = t / T and displacement D between the tunnel centers, the transverse displacement is
+The simulation uses the same spatial curve as the tunnel meshes. For distance fraction u and displacement D between the lines, the transverse offset is
 
     D × (10u³ − 15u⁴ + 6u⁵)
 
-Both transverse velocity and acceleration vanish at the endpoints. The first half builds sideways momentum and the second half cancels it. The peak acceleration is 10|D| / (√3 T²) and peak jerk is 60|D| / T³. The planner allows 4 m/s² and 1.6 m/s³ respectively, with a 1% speed margin. A straight crossing needs no sideways push.
+The controller advances u by arc length so the sideways component is already included in the target speed. The derivative and second derivative give the local tangent and curvature. The transverse velocity and acceleration vanish at each end of the complex. At the receiving wall, the lane and its tangent already match the craft. Most of the lateral acceleration happens on the two guides, far from the open gap.
 
-The Gardens transfer shifts 510 m in 27.41 s at 157.6 km/h forward. Peak net lateral force is 4.70 kN. The simultaneous upward support and drag compensation bring thrust to about 12.68 kN and the felt load to 1.08 g.
+The Gardens line shifts 1,660 m. At normal cruise the open crossing takes about 1.85 seconds. At maximum cruise it takes about 1.20 seconds. Up and Down remain active on the guides. In the final five seconds before launch (at least 700 m), the controller commits to the jump speed. Later throttle requests resume on capture. The minimum committed speed is 50 m/s.
+
+## Forces and instruments
+
+The simulation assumes a sealed 1,200 kg vehicle, a nearly evacuated tube containing still gas at 0.00002 kg/m³, an effective drag area of 0.6 m², and constant world gravity. It calculates the force required for ideal path tracking at 120 Hz.
+
+    gravity = (0, -9.80665, 0) m/s²
+    drag = -0.5 × density × drag area × |velocity| × velocity
+    force = mass × (acceleration − gravity) − drag
+
+- **SET** is requested cruise in km/h. The speedometer includes all components of velocity.
+- **kN** gives combined guidance and jet force. The bar compares demand with a 26 kN design rating. Hover requires 11.77 kN.
+- **g** gives the magnitude of acceleration relative to free fall, divided by standard gravity. A stationary inverted craft still reads 1 g, with the load reversed relative to its cabin.
+- **Cross force** is net force along the transverse displacement. A negative reading means the craft is shedding sideways speed.
+- **Coils / Jets** shows load sharing. Jet contribution ramps up over the last 1.5 km of departure, reaches 100% in free space and tapers over the first 1.5 km after capture.
+
+This is an idealized vehicle simulation. The model assumes power, magnetic coupling and propellant are available on demand. It does not resolve individual magnets, engine saturation, cabin rotation, shock waves, heat, planetary curvature or passenger safety. The 26 kN rating is checked in tests.
 
 ## Verification
 
-Run `godot --headless --script res://tests/white_line.gd` from the project root. The suite checks every incoming path, lane and three launch speeds, plus approach braking, force balance, pause, queued controls, the Circle seam and four complete drives. The speed-limited routes take roughly 42–44 minutes of simulated time at maximum cruise.
+Run `godot --headless --script res://tests/white_line.gd` to check 28 incoming paths × 100 lanes × three speeds, force sharing, wall clearance, late steering, pause, preview, rolling start, the Circle seam and four complete drives at the maximum cruise setting. The simulated trips from rest take about 57½ minutes. Run the script with a display and a local build directory to save the junction and driving views.
