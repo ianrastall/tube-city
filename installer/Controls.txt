@@ -1,10 +1,11 @@
-Tube City - The White Line 0.6.0
+Tube City - The White Line 0.7.0
 Windows x64 / Godot 4.8
 
 Run TubeCityWhiteLine.exe. Press Tab at departure to choose Garden Line,
 Sky Line, Circle Line or Free drive. Press Space to start.
 
-Up / Down       Raise or lower cruising speed
+J               Try the Gardens approach from departure in lane 75
+Up / Down       Raise or lower the cruise setting by 36 km/h
 Left / Right    Move one lane, or hold to keep moving
 00-99           Type a target lane using the number row or keypad
 Space           Pause or resume
@@ -16,9 +17,14 @@ F11             Toggle full screen
 The entire inside of the tube is the road. You can cross from lane 99 to
 lane 00. The number display shows your current lane and your target.
 
-Watch the colors and the junction sign. The lane you reach at the edge
-selects the exit. The craft jumps automatically. Changes made in flight
-take effect on landing. Slow down early if you need more time to steer.
+Choose your lane early. The craft slows for bends and junctions. When
+LANE LOCK appears, the current lane determines the exit. Lane changes
+then wait until landing. The last few seconds also lock the launch speed.
+
+SET shows the requested forward speed in km/h. The speedometer includes
+sideways motion. The upper left panel shows thrust in kN and felt load
+in g. During a transfer, positive cross force builds sideways speed.
+Negative cross force slows that motion before entry into the next tube.
 
 For a first trip, choose Garden Line. Type 70 for Gardens, 75 for Forge,
 15 for Frost and 60 for Express. Stay clear of other exits along the way.

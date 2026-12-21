@@ -1,6 +1,6 @@
 # Tube City for Godot
 
-The White Line 0.6.0 uses the Godot 4.8 engine, GDScript, the compatibility renderer and an embedded Windows pack. The game uses the Godot scene tree, fonts and shaders in place of the Titania C++, Qt and CMake stack. Verification uses the Godot headless driving tests, rendered screenshots, release startup checks and the per-user Inno Setup package. The optional local launcher is a separate native MSVC program.
+The White Line 0.7.0 uses the Godot 4.8 engine, GDScript, the compatibility renderer and an embedded Windows pack. The game uses the Godot scene tree, fonts and shaders in place of the Titania C++, Qt and CMake stack. Verification uses the Godot headless driving tests, rendered screenshots, release startup checks and the per-user Inno Setup package. The optional local launcher is a separate native MSVC program.
 
 The White Line is the default scene in project.godot. The Windows preset exports that scene and its dependencies. Grand Tour remains in harbor.tscn. Its packaged release and its original build instructions are preserved at grand-tour-v0.4.0. The original Titania application is preserved at v0.9.1.
 

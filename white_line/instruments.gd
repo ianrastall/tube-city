@@ -47,6 +47,8 @@ func _draw() -> void:
 		panel(mid-212,24,424,92)
 		words(mid-200,54,"TUBE CITY    /    100 LANES",15,ICE,400,title)
 		words(mid-200,96,"THE WHITE LINE",36,WHITE,400,title)
+		panel(mid-169,128,338,45)
+		words(mid-160,157,"J    Try the Gardens approach",18,ICE,320,digits)
 		var y := size.y-176
 		panel(mid-460,y,920,151)
 		words(mid-430,y+32,Drive.SERVICES[drive.service].to_upper(),18,ICE,-1,title)
@@ -78,10 +80,29 @@ func _draw() -> void:
 		words(mid-300,cy+45,"↑ ↓   Speed     ← →   Steer     00–99   Lane     H   Panel",17,PALE,600)
 	else:
 		_sign()
-		if drive.notice_left > 0 and drive.flight < 0:
-			panel(22,22,304,54)
-			words(27,57,drive.notice.to_upper(),17,ICE,294,title)
+	_load_panel()
 	_dashboard()
+
+func _load_panel() -> void:
+	var mode := drive.governing if drive.governing != "" else "CRUISE"
+	if drive.flight >= 0 and drive.shift.length_squared() > 0.0:
+		mode = "TRANSFER" if drive.air_time < drive.duration*0.5 else "ALIGNING"
+	panel(22,22,300,104)
+	words(42,53,mode,15,ICE,-1,title)
+	words(196,53,"SET %03d" % roundi(drive.cruise*3.6),15,PALE,106,digits)
+	words(42,89,"%.1f kN" % (drive.thrust.length()/1000.0),23,WHITE,-1,digits)
+	words(196,89,"%.2f g" % drive.felt_g(),23,WHITE,106,digits)
+	draw_rect(Rect2(42,105,260,4),EDGE.darkened(.55))
+	var fraction := drive.thrust.length()/Drive.THRUST_RATING
+	draw_rect(Rect2(42,105,260*minf(1.0,fraction),4),ICE if fraction <= 1.0 else RED)
+	if drive.flight >= 0 and drive.shift.length_squared() > 0.0:
+		var cross_force := drive.acceleration.dot(drive.shift.normalized())*Drive.MASS/1000.0
+		panel(22,136,300,46)
+		words(42,165,"CROSS FORCE",14,PALE,-1,title)
+		words(185,166,"%+.2f kN" % cross_force,18,ICE,120,digits)
+	if drive.notice_left > 0 and drive.flight < 0:
+		panel(22,136,300,46)
+		words(25,165,drive.notice.to_upper(),16,ICE,294,title)
 
 func _lane_text() -> String:
 	if not drive.entry.is_empty():
@@ -133,9 +154,9 @@ func _dashboard() -> void:
 	var mid := size.x*.5
 	panel(mid-490,y,980,82)
 	words(mid-465,y+25,"KM/H",14,PALE,-1,title)
-	words(mid-465,y+59,"%04d" % roundi(drive.speed*3.6),31,WHITE,-1,digits)
+	words(mid-465,y+59,"%03d" % roundi(drive.velocity.length()*3.6),31,WHITE,-1,digits)
 	for i in 16:
-		draw_rect(Rect2(mid-465+i*7,y+67,5,4),ICE if drive.speed/Drive.SPEED_MAX*16>i else EDGE.darkened(.55))
+		draw_rect(Rect2(mid-465+i*7,y+67,5,4),ICE if drive.velocity.length()/Drive.SPEED_MAX*16>i else EDGE.darkened(.55))
 	words(mid-325,y+25,"LANE",14,PALE,-1,title)
 	words(mid-325,y+60,_lane_text(),27,ICE,-1,digits)
 	draw_line(Vector2(mid-185,y+13),Vector2(mid-185,y+69),EDGE)

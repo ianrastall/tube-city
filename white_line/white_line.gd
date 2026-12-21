@@ -82,6 +82,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				drive.service = (drive.service + 1) % Drive.SERVICES.size()
 		KEY_R:
 			drive = Drive.new(route, drive.service)
+		KEY_J:
+			if drive.phase == Drive.Phase.GRID:
+				_gardens_approach()
 		KEY_UP, KEY_DOWN:
 			if active:
 				if drive.phase == Drive.Phase.GRID and code == KEY_UP:
@@ -112,8 +115,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				drive.digit(code - KEY_KP_0)
 	_refresh()
 
+func _gardens_approach() -> void:
+	# Run the real controller up to the approach so the preview has the same
+	# momentum, load and stopping distances as a normal departure.
+	drive = Drive.new(route,drive.service)
+	drive.target = 75
+	drive.start()
+	var mark: float = route.links[0].mark - 1000.0/Drive.SCALE
+	while drive.distance < mark:
+		drive.advance(STEP)
+
 func _change_speed(direction: int) -> void:
-	drive.cruise = clampf(drive.cruise + direction*50.0, 0.0, Drive.SPEED_MAX)
+	drive.cruise = clampf(drive.cruise + direction*Drive.SPEED_STEP, 0.0, Drive.SPEED_MAX)
 
 func _process(dt: float) -> void:
 	if drive.phase == Drive.Phase.MOVING:
@@ -123,7 +136,7 @@ func _process(dt: float) -> void:
 		var power := int(Input.is_physical_key_pressed(KEY_UP)) - int(Input.is_physical_key_pressed(KEY_DOWN))
 		if turn != 0 and held_time <= 0:
 			drive.steer(turn)
-			held_time = 0.075
+			held_time = 0.35
 		if power != 0 and speed_time <= 0:
 			_change_speed(power)
 			speed_time = 0.10
@@ -147,5 +160,6 @@ func _refresh() -> void:
 		motor.play()
 	elif not powered and motor.playing:
 		motor.stop()
-	motor.volume_linear = (0.075 + drive.speed*0.00004)*minf(drive.speed/150.0,1.0) if powered else 0.0
-	motor.pitch_scale = 0.80 + drive.speed/1700.0
+	var motion := drive.velocity.length()
+	motor.volume_linear = (0.075 + motion*0.00035)*minf(motion/32.0,1.0) if powered else 0.0
+	motor.pitch_scale = 0.80 + motion/215.0

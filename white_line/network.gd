@@ -56,7 +56,17 @@ func _link(mark: float, gate: int, incoming: Array, outgoing: Array) -> void:
 
 func _segment(path: int, start: float, end: float, link: int) -> void:
 	var id := legs.size()
-	legs[id] = {"id":id, "path":path, "start":start, "end":end, "link":link}
+	# Each bend lies in a fixed plane, with straight approaches at both ends.
+	var begin := maxf(start,0.0)
+	var finish := minf(end,3100.0) if path == RING else end
+	var wave := PI / ((finish-begin)*SCALE)
+	var phase := float(id)*2.36
+	var side := Vector3(cos(phase),0.58*sin(phase),0).normalized()
+	# sin^4 has |second derivative| <= 4. Widen short bends for the inside lanes.
+	var amplitude := minf(1400.0,minf((finish-begin)*1.2,0.000135/(4.0*wave*wave)))
+	legs[id] = {"id":id, "path":path, "start":start, "end":end, "link":link,
+		"begin":begin,"finish":finish,"wave":wave,"side":side,"amplitude":amplitude,
+		"max_curve":4.0*wave*wave*amplitude}
 	tracks[path].append(id)
 
 func segment(path: int, s: float) -> Dictionary:
@@ -90,23 +100,20 @@ static func mouth(path: int, s: float) -> Vector3:
 	var xy: Vector2 = CENTERS[path]
 	return Vector3(xy.x,xy.y,-s*SCALE)
 
-# Smooth bends with level, parallel ends for the jump calculation.
-static func center(seg: Dictionary, s: float) -> Vector3:
-	var point := mouth(seg.path,s)
-	var start: float = maxf(0.0,seg.start)
-	var end: float = minf(3100.0,seg.end) if seg.path == RING else seg.end
-	if s <= start or s >= end:
-		return point
-	var t := (s-start)/(end-start)
-	var phase := float(seg.id)*2.36
-	var envelope := pow(sin(t*PI),3.0)*smoothstep(0.0,170.0,s-start)
-	var radius := minf(1400.0, (end-start)*1.2)
-	return point + Vector3(cos(phase+t*3.0),0.58*sin(phase+t*3.0),0)*radius*envelope
+# x, dx/dz, d²x/dz² in metres along the bend plane. Positive z here means
+# progress down the line (world -Z). The renderer and dynamics share this curve.
+static func profile(seg: Dictionary, s: float) -> Vector3:
+	if s <= seg.begin or s >= seg.finish:
+		return Vector3.ZERO
+	var k: float = seg.wave
+	var t: float = (s-seg.begin)*SCALE*k
+	var a := sin(t)
+	var b := cos(t)
+	return Vector3(a*a*a*a,4*k*a*a*a*b,4*k*k*a*a*(3*b*b-a*a))*seg.amplitude
 
-static func tangent(seg: Dictionary, s: float) -> Vector3:
-	return center(seg,s+0.5) - center(seg,s-0.5)
+static func orientation(seg: Dictionary, slope: float) -> Basis:
+	return Basis(Vector3.FORWARD.cross(seg.side),atan(slope))
 
 static func frame(seg: Dictionary, s: float) -> Transform3D:
-	var forward := tangent(seg,s).normalized()
-	var right := forward.cross(Vector3.UP).normalized()
-	return Transform3D(Basis(right,right.cross(forward),-forward),center(seg,s))
+	var bend := profile(seg,s)
+	return Transform3D(orientation(seg,bend.y),mouth(seg.path,s)+seg.side*bend.x)
